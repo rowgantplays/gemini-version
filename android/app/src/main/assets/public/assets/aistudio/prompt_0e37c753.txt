@@ -1,0 +1,291 @@
+FINAL MAJOR UPDATE — RAPID TAXI SIMULATOR
+
+Update the existing Rapid Taxi Simulator project. This is an improvement and bug-fixing update, not a complete rebuild. Preserve all working gameplay, existing vehicle systems, GLB models, driving physics and the previously integrated Bengaluru map.
+
+IMPORTANT: Do not introduce any city-builder or city-management features. The game must remain a dedicated Indian open-world driving, exploration and career simulator.
+
+1. GAME STARTUP — LOADING SCREEN AND MAIN MENU
+
+Create a professional game startup experience with two main screens, similar to polished commercial open-world driving games.
+
+SCREEN 1 — GAME LOADING SCREEN
+- Display the Rapid Taxi Simulator game logo and title.
+- Use a high-quality background featuring an Indian city street, taxi, auto-rickshaw and bike.
+- Add smooth loading animations and a progress bar.
+- Display useful loading messages such as Loading Bengaluru, Loading Vehicles, Preparing Traffic and Initialising Game.
+- Load essential map data, vehicle assets, character models and saved game progress.
+- Show loading progress accurately.
+- Avoid freezing, blank screens and unnecessary long loading times.
+- If an asset fails to load, show a useful error or fallback instead of crashing.
+
+SCREEN 2 — MAIN MENU / PLAY SETTINGS
+Create an attractive, clean main menu with:
+- PLAY
+- CAREER
+- FREE ROAM
+- GARAGE
+- VEHICLE SETTINGS
+- MAP
+- SETTINGS
+- CONTINUE GAME
+
+PLAY should allow the player to start or continue the game.
+CAREER should contain available driving and delivery jobs.
+FREE ROAM should allow unrestricted exploration.
+GARAGE should show owned vehicles and vehicle purchases.
+SETTINGS should contain graphics, sound, control and gameplay options.
+
+Show the player's profile, wallet balance, current level and progress where appropriate.
+
+Make the interface responsive and suitable for desktop browsers and Android mobile devices. Use smooth transitions between screens.
+
+2. FIX BIKE TAXI AND AUTO PASSENGER BUGS
+
+- Bike taxi must have only one rider driving and one passenger sitting behind.
+- Fix the current duplicate rider issue where two riders appear on one bike.
+- Auto-rickshaw must have one driver and passengers positioned correctly in the passenger seats.
+- Remove duplicate, floating, overlapping or incorrectly attached characters.
+- Ensure correct character seating, orientation and animation.
+- Do not destructively modify the original GLB hierarchy, skeleton, meshes, materials or animations.
+- Use separate character attachment and positioning logic wherever possible.
+- If adding a passenger damages the GLB structure or causes instability, keep only the original rider and vehicle.
+- Test boarding, riding and exiting animations.
+
+3. BENGALURU MAP — PRESERVE THE EXISTING MAP
+
+- Use only the geographical area covered by the previously shared Namma Traffic Open Bengaluru HTML file.
+- Remove all other cities and disconnected map areas.
+- Do not generate fictional additional cities or replace the existing map.
+- Preserve the actual road network, geographical coordinates, intersections and real-world scale.
+- Keep navigation, GPS, vehicle movement and traffic connected to the same road network.
+- If the existing HTML depends on external OpenStreetMap data, preserve its existing map integration and dependencies rather than assuming the complete map is embedded in the HTML.
+- Do not silently substitute a different map.
+
+4. ROAD TEXTURE AND ENVIRONMENT IMPROVEMENTS
+
+Improve the overall visual quality of the roads and surrounding environment.
+
+- Use realistic high-resolution asphalt road textures.
+- Add proper lane markings, road dividers, junction markings, stop lines and pedestrian crossings.
+- Improve road edges, footpaths, sidewalks and road intersections.
+- Add realistic Indian street environments, buildings, shops, streetlights, trees and roadside objects.
+- Avoid blurry, stretched, repetitive or low-quality textures.
+- Maintain realistic road widths and proportions.
+- Optimise textures for smooth performance on Android and desktop.
+
+5. REALISTIC HIGH-TRAFFIC AREAS
+
+Create different traffic-density zones within the existing Bengaluru map.
+
+- Add heavy traffic around major junctions, commercial streets and busy roads.
+- Add medium traffic in normal city roads.
+- Add lighter traffic in residential and less busy areas.
+- Include cars, bikes, scooters, autos, buses, trucks and delivery vehicles.
+- Use different traffic densities based on location and time of day.
+- Vehicles must follow lanes and avoid overlapping.
+- Create realistic queues at traffic signals.
+- Avoid permanent traffic jams and excessive spawning.
+
+6. INTERACTIVE FULL-SCREEN MAP
+
+Make the in-game minimap clickable.
+
+When the player touches or clicks the minimap:
+- Open a full-screen map.
+- Display the entire available Bengaluru map.
+- Allow zooming in and out.
+- Allow dragging and moving around the map.
+- Show the player's current location and direction.
+- Show destinations and navigation routes.
+- Provide a clear close button to return to gameplay.
+- Keep GPS navigation working while using the map.
+- Ensure the map works on both touchscreens and desktop.
+
+7. REMOVE ALL CITY-BUILDER FEATURES
+
+Completely remove all city-building and city-management functionality, including construction, building placement, building upgrades, demolition, land purchasing, zoning, road construction, city planning, administration, population management, political systems, company creation, employee management, fleet management and all related menus, buttons and background code.
+
+Do not merely hide these options. Remove the unnecessary functionality and clean up unused code without breaking shared systems.
+
+Keep only open-world exploration, driving, careers, vehicle ownership, personal finances, navigation, traffic and NPC interactions.
+
+8. CAREER SYSTEM
+
+Keep the game focused on individual player careers.
+
+Include:
+- Bike Taxi Career — accept passenger requests, reach pickup points and drop passengers at destinations.
+- Auto-Rickshaw Career — accept passenger trips and earn fares.
+- Taxi Career — drive passengers across Bengaluru.
+- Food Delivery Career — collect restaurant orders and deliver them to customers.
+- Free Roam — explore the city without accepting jobs.
+
+Add career progression, earnings, job history, ratings, rewards and unlockable vehicles.
+
+Do not include company creation, business management, employees or fleet-management systems.
+
+9. VEHICLE GARAGE AND PURCHASE SYSTEM
+
+Create a clean garage containing available and owned vehicles.
+
+Include Indian vehicle categories:
+- Hatchbacks and sedans.
+- Taxi vehicles.
+- Motorcycles.
+- Scooters.
+- Auto-rickshaws.
+- Future buses and commercial vehicles where supported.
+
+Show vehicle images or 3D previews, purchase prices, specifications and ownership status.
+
+Allow players to:
+- Purchase vehicles using full payment.
+- Purchase vehicles using a loan.
+- Select a down payment.
+- View the remaining loan balance.
+- View monthly instalments.
+- View interest rate and repayment duration.
+- Track outstanding loan amounts.
+- View owned vehicles in the garage.
+
+Vehicle purchases must be linked to the player's personal career and wallet, not a company.
+
+10. VEHICLE LOAN SYSTEM
+
+Add a simple vehicle financing system for every purchasable vehicle.
+
+When purchasing a vehicle, provide two options:
+- Pay full amount.
+- Purchase with loan.
+
+For loans, show:
+- Vehicle price.
+- Down-payment amount.
+- Loan principal.
+- Interest rate.
+- Loan duration.
+- Monthly instalment.
+- Total repayment amount.
+
+Calculate all values accurately. Allow the player to select an affordable down payment and loan duration from available options.
+
+Clearly show the final amount before confirming the purchase. Save loan details and repayment progress.
+
+11. VEHICLE SPEED SETTINGS
+
+Add individual maximum-speed settings for every owned vehicle.
+
+- Allow players to customise each vehicle's maximum speed separately.
+- Minimum selectable speed: 20 km/h.
+- Maximum selectable speed: 350 km/h.
+- Use a smooth slider with a visible numerical speed value.
+- Include buttons to increase or decrease the selected speed.
+- Add a reset-to-default option.
+- Save each vehicle's selected speed setting.
+- Apply the selected maximum speed to the actual vehicle driving physics.
+- The vehicle must not exceed its configured maximum speed.
+- Do not make every vehicle automatically reach 350 km/h; use realistic default speeds for each vehicle.
+- Keep acceleration, braking, handling and engine behaviour appropriate to the selected vehicle.
+
+12. IMPROVE STEERING CONTROLS
+
+Replace the existing left/right drop-down steering arrows with proper directional steering controls.
+
+- Add separate left and right steering buttons.
+- When pressed, the arrow should rotate, tilt or visually animate in the selected direction.
+- Do not make the arrow drop down or disappear.
+- Use smooth steering input while the player holds the button.
+- Return the steering control to its neutral position when released.
+- Add a clear visual indication of the steering direction.
+- Keep accelerator and brake controls separate.
+- Ensure steering is responsive and smooth at different vehicle speeds.
+- Support touchscreen controls on Android and keyboard controls on desktop.
+- Allow steering sensitivity to be adjusted in Settings.
+
+13. SMARTER AI TRAFFIC
+
+Improve the existing AI traffic system.
+
+- Follow the actual Bengaluru road network.
+- Follow lane directions and road geometry.
+- Obey traffic signals.
+- Maintain safe distances between vehicles.
+- Stop behind vehicles instead of crashing into them.
+- Brake smoothly and avoid unnecessary sudden braking.
+- Turn correctly at junctions.
+- Overtake only when safe.
+- React to pedestrians and nearby vehicles.
+- Avoid driving on sidewalks or outside roads.
+- Avoid getting stuck, spinning, reversing endlessly or overlapping.
+- Recover intelligently when a path is blocked.
+- Adjust traffic density based on location and time.
+- Ensure AI vehicles can navigate intersections correctly.
+
+AI traffic should behave naturally, not like randomly moving objects.
+
+14. VEHICLE GLB QUALITY — PREPARE FOR NEXT UPDATE
+
+Do not replace the current vehicle models in this update.
+
+First stabilise the existing GLB vehicle system.
+
+- Preserve existing model hierarchy, materials, meshes, animations and skeletons.
+- Fix incorrect positioning, duplicate components and attachment issues.
+- Maintain correct wheel rotation, suspension, steering, headlights, indicators and mirrors.
+- Keep the vehicle loading system modular.
+- Prepare it for future higher-quality GLB vehicle replacements without rewriting driving physics or gameplay.
+
+15. PLAYER EXPERIENCE AND SETTINGS
+
+Create a dedicated Settings menu with:
+- Graphics quality: Low, Medium, High and Ultra where supported.
+- Sound and music volume.
+- Control sensitivity.
+- Steering settings.
+- Camera settings.
+- First-person and third-person camera options.
+- Vehicle speed settings.
+- Traffic density settings where performance allows.
+- Touch control layout options.
+- Save and resume gameplay.
+
+Keep the interface simple and easy to use.
+
+16. PERFORMANCE AND SAVE SYSTEM
+
+- Optimise for desktop browsers and Android.
+- Use level of detail, asset streaming and efficient traffic spawning.
+- Avoid loading the entire city and all vehicle assets at once.
+- Maintain stable frame rates.
+- Save player progress, wallet, career level, owned vehicles, vehicle settings and loan details.
+- Ensure saved progress is restored correctly after restarting the game.
+- Keep existing working save systems wherever possible.
+
+17. FINAL TESTING AND DELIVERY
+
+Before completing the update, test:
+
+- Loading screen and progress display.
+- Main menu and Play functionality.
+- All career options.
+- Bike taxi rider and passenger positioning.
+- Auto driver and passenger positioning.
+- GLB model stability.
+- Correct Bengaluru map boundaries.
+- Road texture quality.
+- Traffic density and AI behaviour.
+- Interactive full-screen map.
+- Vehicle purchases and loans.
+- Down-payment and instalment calculations.
+- Individual vehicle speed settings from 20 to 350 km/h.
+- Steering arrow rotation and hold-to-steer functionality.
+- Android touch controls.
+- Desktop keyboard controls.
+- Save and resume functionality.
+- Performance and loading time.
+
+IMPORTANT FINAL INSTRUCTIONS
+
+Do not rebuild the project from scratch. Work on the existing codebase and preserve all working features. Do not replace the Bengaluru map, break GLB models or remove existing driving functionality. Do not add city-building features, company management or unnecessary menus. Use only free assets, free tools and free APIs. Fix the root causes of bugs instead of applying temporary visual workarounds.
+
+Deliver a stable, polished and playable Rapid Taxi Simulator update, with a professional loading screen, main menu, realistic Bengaluru open world, smarter traffic, improved driving controls and a complete individual career and vehicle ownership system.

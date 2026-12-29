@@ -1,0 +1,1011 @@
+// ─── High-Performance Chunked 3D Real-Scale Bengaluru OpenStreetMap World ───
+// Streams 450m × 450m chunks around the camera/player:
+//   - Near (<= 950m): full roads, curbs, lane stripes, bridge pillars, streetlights,
+//                     parks, instanced trees, animated water, R/Y/G traffic signals, buildings.
+//   - Mid  (<= 1750m): arterial roads, parks, water, buildings (culled beyond fog).
+// Draw-call disciplined via merged per-chunk BufferGeometry & InstancedMesh.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import {
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DodecahedronGeometry,
+  DoubleSide,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  RepeatWrapping,
+  Shape,
+  ShapeGeometry,
+  SRGBColorSpace,
+} from 'three'
+import {
+  BRIDGE_DECK_Y,
+  CHUNK_SIZE,
+  ROAD_SURFACE_Y,
+  SIDEWALK_TOP_Y,
+  WORLD_HALF_D,
+  WORLD_HALF_W,
+  chunkCoord,
+  pointInPoly,
+  type OsmChunkData,
+  type OsmRoadSegRef,
+  type OsmSpatialIndex,
+} from '../modules/bengaluruOsm'
+import { evaluateOsmSignal, type OsmRoadGraph } from '../modules/bengaluruRoadGraph'
+import { osmWorld } from '../modules/osmWorldState'
+import type { Time } from '../../world'
+
+// Pre-allocated scratch helpers (zero GC inside useFrame)
+const _tmpObj = new Object3D()
+const _tmpCol = new Color()
+const _mat = new Matrix4()
+
+const NEAR_DIST = 950
+const MID_DIST = 1750
+
+const BLDG_PALETTE = [
+  '#d8cfc2', // warm sandstone
+  '#e2ddd2', // painted concrete cream
+  '#c9c1b4', // Bengaluru limestone
+  '#9ab0c4', // IT park blue-grey glass
+  '#8ca3b8', // corporate steel-glass
+  '#cf9f88', // terracotta residential
+  '#dfd3be', // ochre villa
+  '#bfc6c9', // modern grey concrete
+  '#c9b8a3', // classic stucco
+]
+
+function hash2(x: number, z: number): number {
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453
+  return s - Math.floor(s)
+}
+
+function createBuildingFacadeTexture(night: boolean): CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#dcd7ce'
+  ctx.fillRect(0, 0, 256, 256)
+
+  // Subtle concrete floor bands
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = 'rgba(0,0,0,0.08)'
+    ctx.fillRect(0, y, 256, 3)
+  }
+
+  // Crisp realistic Indian apartment / office window grid
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const wx = col * 32 + 6
+      const wy = row * 32 + 7
+      const h = hash2(row * 17 + col, col * 31 + row)
+      if (night) {
+        if (h > 0.56) {
+          ctx.fillStyle = h > 0.82 ? '#ffe09b' : '#f4c772'
+        } else if (h > 0.35) {
+          ctx.fillStyle = '#2c3d52'
+        } else {
+          ctx.fillStyle = '#1b2633'
+        }
+      } else {
+        ctx.fillStyle = h > 0.55 ? '#5c768d' : h > 0.25 ? '#485f73' : '#6c879c'
+      }
+      ctx.fillRect(wx, wy, 20, 18)
+      // Balcony / mullion highlight
+      ctx.fillStyle = night ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.22)'
+      ctx.fillRect(wx, wy, 20, 3)
+    }
+  }
+
+  const tex = new CanvasTexture(canvas)
+  tex.colorSpace = SRGBColorSpace
+  tex.wrapS = RepeatWrapping
+  tex.wrapT = RepeatWrapping
+  tex.anisotropy = 4
+  return tex
+}
+
+function createAsphaltTileTexture(): CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 512
+  const ctx = canvas.getContext('2d')!
+  // Rich dark charcoal asphalt base
+  ctx.fillStyle = '#33383e'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Subtle longitudinal tyre-wear polish tracks (gives instant real-world scale & depth)
+  const wear = ctx.createLinearGradient(0, 0, 512, 0)
+  wear.addColorStop(0.0, 'rgba(0,0,0,0.12)')
+  wear.addColorStop(0.22, 'rgba(255,255,255,0.04)')
+  wear.addColorStop(0.32, 'rgba(0,0,0,0.05)')
+  wear.addColorStop(0.5, 'rgba(0,0,0,0.1)')
+  wear.addColorStop(0.68, 'rgba(255,255,255,0.04)')
+  wear.addColorStop(0.78, 'rgba(0,0,0,0.05)')
+  wear.addColorStop(1.0, 'rgba(0,0,0,0.12)')
+  ctx.fillStyle = wear
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Multi-scale mineral aggregate grain (non-blurry crisp look)
+  for (let i = 0; i < 16000; i++) {
+    const x = Math.random() * 512
+    const y = Math.random() * 512
+    const s = Math.random() > 0.85 ? 2 : 1
+    const v = 42 + Math.floor(Math.random() * 34)
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`
+    ctx.fillRect(x, y, s, s)
+  }
+
+  // Subtle asphalt tar repair seams
+  ctx.strokeStyle = 'rgba(20, 22, 26, 0.35)'
+  ctx.lineWidth = 1.5
+  for (let k = 0; k < 4; k++) {
+    const sx = Math.random() * 512
+    const sy = Math.random() * 512
+    ctx.beginPath()
+    ctx.moveTo(sx, sy)
+    ctx.lineTo(sx + (Math.random() - 0.5) * 90, sy + (Math.random() - 0.5) * 90)
+    ctx.stroke()
+  }
+
+  const tex = new CanvasTexture(canvas)
+  tex.colorSpace = SRGBColorSpace
+  tex.wrapS = RepeatWrapping
+  tex.wrapT = RepeatWrapping
+  tex.anisotropy = 8
+  return tex
+}
+
+function createSidewalkTileTexture(): CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#aba59a'
+  ctx.fillRect(0, 0, 256, 256)
+  // Interlocking concrete footpath slabs
+  ctx.strokeStyle = 'rgba(55,52,48,0.35)'
+  ctx.lineWidth = 2
+  for (let y = 0; y < 256; y += 32) {
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.lineTo(256, y)
+    ctx.stroke()
+    const off = (y / 32) % 2 === 0 ? 0 : 16
+    for (let x = off; x < 256; x += 32) {
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x, y + 32)
+      ctx.stroke()
+    }
+  }
+  // Yellow/black Indian kerb accent edge
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = (y / 32) % 2 === 0 ? '#eab308' : '#1f2937'
+    ctx.fillRect(0, y, 14, 32)
+  }
+  const tex = new CanvasTexture(canvas)
+  tex.colorSpace = SRGBColorSpace
+  tex.wrapS = RepeatWrapping
+  tex.wrapT = RepeatWrapping
+  tex.anisotropy = 4
+  return tex
+}
+
+/** Builds merged BufferGeometry for a chunk's roads, footpaths, lane dashes, and bridge pillars. */
+function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
+  const roadPos: number[] = []
+  const roadNrm: number[] = []
+  const roadUv: number[] = []
+
+  const curbPos: number[] = []
+  const curbNrm: number[] = []
+
+  const stripePos: number[] = []
+  const yellowPos: number[] = []
+
+  const pillarTransforms: Array<{ x: number; z: number; h: number }> = []
+  const lampTransforms: Array<{ x: number; z: number; rot: number }> = []
+
+  const pushQuad = (
+    pos: number[],
+    nrm: number[] | null,
+    uv: number[] | null,
+    x0: number, y0: number, z0: number,
+    x1: number, y1: number, z1: number,
+    x2: number, y2: number, z2: number,
+    x3: number, y3: number, z3: number,
+    len = 1,
+    wid = 1,
+  ) => {
+    // Two CCW triangles facing +Y
+    pos.push(
+      x0, y0, z0, x2, y2, z2, x1, y1, z1,
+      x1, y1, z1, x2, y2, z2, x3, y3, z3,
+    )
+    if (nrm) {
+      nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0)
+    }
+    if (uv) {
+      const uLen = len * 0.14
+      const vWid = wid * 0.14
+      uv.push(0, 0, uLen, 0, 0, vWid, 0, vWid, uLen, 0, uLen, vWid)
+    }
+  }
+
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]
+    const cls = seg.road.c
+    if (!isNear && (cls === 'service' || cls === 'minor')) continue
+
+    const dx = seg.bx - seg.ax
+    const dz = seg.bz - seg.az
+    const len = seg.len
+    if (len < 0.8) continue
+    const ux = dx / len
+    const uz = dz / len
+    // Right perpendicular
+    const rx = -uz
+    const rz = ux
+    const hw = seg.road.w * 0.5
+    const y0 = seg.elev0 + (seg.road.b === 1 ? 0.08 : 0)
+    const y1 = seg.elev1 + (seg.road.b === 1 ? 0.08 : 0)
+
+    // Main asphalt ribbon
+    pushQuad(
+      roadPos, roadNrm, roadUv,
+      seg.ax - rx * hw, y0, seg.az - rz * hw,
+      seg.ax + rx * hw, y0, seg.az + rz * hw,
+      seg.bx - rx * hw, y1, seg.bz - rz * hw,
+      seg.bx + rx * hw, y1, seg.bz + rz * hw,
+      len, seg.road.w,
+    )
+
+    if (!isNear) continue
+
+    // Footpath curbs for primary/secondary/tertiary (and parapet barriers for bridges)
+    if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary' || seg.road.b === 1) {
+      const cw = seg.road.b === 1 ? 0.75 : 1.55
+      const cyOff = seg.road.b === 1 ? 0.65 : SIDEWALK_TOP_Y - ROAD_SURFACE_Y
+      // Left curb/parapet
+      pushQuad(
+        curbPos, curbNrm, null,
+        seg.ax - rx * (hw + cw), y0 + cyOff, seg.az - rz * (hw + cw),
+        seg.ax - rx * hw, y0 + cyOff, seg.az - rz * hw,
+        seg.bx - rx * (hw + cw), y1 + cyOff, seg.bz - rz * (hw + cw),
+        seg.bx - rx * hw, y1 + cyOff, seg.bz - rz * hw,
+      )
+      // Right curb/parapet
+      pushQuad(
+        curbPos, curbNrm, null,
+        seg.ax + rx * hw, y0 + cyOff, seg.az + rz * hw,
+        seg.ax + rx * (hw + cw), y0 + cyOff, seg.az + rz * (hw + cw),
+        seg.bx + rx * hw, y1 + cyOff, seg.bz + rz * hw,
+        seg.bx + rx * (hw + cw), y1 + cyOff, seg.bz + rz * (hw + cw),
+      )
+
+      // Concrete bridge deck underside & pillars
+      if (seg.road.b === 1 && (y0 > 1.8 || y1 > 1.8)) {
+        const midY = (y0 + y1) * 0.5
+        if (len >= 12) {
+          const mx = (seg.ax + seg.bx) * 0.5
+          const mz = (seg.az + seg.bz) * 0.5
+          pillarTransforms.push({ x: mx, z: mz, h: midY })
+        }
+      }
+
+      // Streetlights along major corridors
+      if (seg.road.b === 0 && (cls === 'primary' || cls === 'secondary' || cls === 'trunk') && len >= 18) {
+        const steps = Math.max(1, Math.floor(len / 34))
+        for (let s = 0; s < steps; s++) {
+          const t = (s + 0.5) / steps
+          const lx = seg.ax + dx * t - rx * (hw + 1.0)
+          const lz = seg.az + dz * t - rz * (hw + 1.0)
+          lampTransforms.push({ x: lx, z: lz, rot: Math.atan2(rx, rz) })
+        }
+      }
+    }
+
+    // Road markings: solid yellow median on wide two-way arterials + crisp white dashed lane dividers + edge lines
+    if (seg.road.w >= 6.4 && len >= 4) {
+      const mY0 = y0 + 0.035
+      const mY1 = y1 + 0.035
+      // Yellow center line on two-way arterial roads
+      if (seg.road.o === 0 && seg.road.w >= 9.0) {
+        const mw = 0.09
+        for (const off of [-0.18, 0.18]) {
+          pushQuad(
+            yellowPos, null, null,
+            seg.ax + rx * (off - mw), mY0, seg.az + rz * (off - mw),
+            seg.ax + rx * (off + mw), mY0, seg.az + rz * (off + mw),
+            seg.bx + rx * (off - mw), mY1, seg.bz + rz * (off - mw),
+            seg.bx + rx * (off + mw), mY1, seg.bz + rz * (off + mw),
+          )
+        }
+      }
+      // Subtle white edge shoulder lines for high-contrast road boundaries
+      if (seg.road.w >= 7.2) {
+        const ew = 0.075
+        for (const side of [-1, 1]) {
+          const eOff = side * (hw - 0.25)
+          pushQuad(
+            stripePos, null, null,
+            seg.ax + rx * (eOff - ew), mY0, seg.az + rz * (eOff - ew),
+            seg.ax + rx * (eOff + ew), mY0, seg.az + rz * (eOff + ew),
+            seg.bx + rx * (eOff - ew), mY1, seg.bz + rz * (eOff - ew),
+            seg.bx + rx * (eOff + ew), mY1, seg.bz + rz * (eOff + ew),
+          )
+        }
+      }
+      // Dashed lane dividers
+      const markTarget = seg.road.o === 0 && seg.road.w < 9.0 ? yellowPos : stripePos
+      const dashOffsets = seg.road.w >= 11 ? [-hw * 0.5, hw * 0.5] : seg.road.o === 0 && seg.road.w >= 9.0 ? [] : [0]
+      const dashLen = 3.4
+      const gapLen = 3.8
+      const period = dashLen + gapLen
+      for (const dOff of dashOffsets) {
+        for (let d = 0.6; d + 1.0 < len; d += period) {
+          const dEnd = Math.min(len - 0.5, d + dashLen)
+          const t0 = d / len
+          const t1 = dEnd / len
+          const sx0 = seg.ax + dx * t0 + rx * dOff
+          const sz0 = seg.az + dz * t0 + rz * dOff
+          const sx1 = seg.ax + dx * t1 + rx * dOff
+          const sz1 = seg.az + dz * t1 + rz * dOff
+          const hy0 = mY0 + (mY1 - mY0) * t0
+          const hy1 = mY0 + (mY1 - mY0) * t1
+          const mw = 0.095
+          pushQuad(
+            markTarget, null, null,
+            sx0 - rx * mw, hy0, sz0 - rz * mw,
+            sx0 + rx * mw, hy0, sz0 + rz * mw,
+            sx1 - rx * mw, hy1, sz1 - rz * mw,
+            sx1 + rx * mw, hy1, sz1 + rz * mw,
+          )
+        }
+      }
+    }
+  }
+
+  const mkGeo = (pos: number[], nrm: number[] | null, uv: number[] | null): BufferGeometry | null => {
+    if (pos.length === 0) return null
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+    if (nrm) g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3))
+    if (uv) g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+    g.computeBoundingSphere()
+    return g
+  }
+
+  return {
+    roadGeo: mkGeo(roadPos, roadNrm, roadUv),
+    curbGeo: mkGeo(curbPos, curbNrm, null),
+    stripeGeo: mkGeo(stripePos, null, null),
+    yellowGeo: mkGeo(yellowPos, null, null),
+    pillars: pillarTransforms,
+    lamps: lampTransforms,
+  }
+}
+
+/** Builds merged ShapeGeometry for chunk polygons (parks or water). */
+function buildPolyBatchGeometry(
+  polyIndices: number[],
+  index: OsmSpatialIndex,
+  isWater: boolean,
+  yLevel: number,
+): BufferGeometry | null {
+  const source = isWater ? index.water : index.parks
+  const positions: number[] = []
+  const normals: number[] = []
+
+  for (let i = 0; i < polyIndices.length; i++) {
+    const pb = source[polyIndices[i]]
+    const pts = pb.poly.pts
+    if (pts.length < 3) continue
+    const shape = new Shape()
+    shape.moveTo(pts[0][0], -pts[0][1])
+    for (let k = 1; k < pts.length; k++) {
+      shape.lineTo(pts[k][0], -pts[k][1])
+    }
+    shape.closePath()
+    const sg = new ShapeGeometry(shape)
+    const pAttr = sg.attributes.position
+    const idxAttr = sg.index
+    if (idxAttr) {
+      for (let j = 0; j < idxAttr.count; j++) {
+        const vi = idxAttr.getX(j)
+        positions.push(pAttr.getX(vi), yLevel, -pAttr.getY(vi))
+        normals.push(0, 1, 0)
+      }
+    } else {
+      for (let j = 0; j < pAttr.count; j++) {
+        positions.push(pAttr.getX(j), yLevel, -pAttr.getY(j))
+        normals.push(0, 1, 0)
+      }
+    }
+    sg.dispose()
+  }
+
+  if (positions.length === 0) return null
+  const out = new BufferGeometry()
+  out.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
+  out.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3))
+  out.computeBoundingSphere()
+  return out
+}
+
+const _bldgUnitGeo = new BoxGeometry(1, 1, 1)
+const _roofUnitGeo = new BoxGeometry(1.02, 0.45, 1.02)
+const _trunkGeo = new CylinderGeometry(0.18, 0.3, 3.8, 6)
+const _canopyGeo = new DodecahedronGeometry(3.1, 0)
+const _pillarGeo = new CylinderGeometry(0.85, 1.05, 1, 8)
+const _lampPoleGeo = new CylinderGeometry(0.08, 0.12, 6.2, 6)
+const _lampHeadGeo = new BoxGeometry(1.1, 0.16, 0.36)
+
+function OsmChunkMesh({
+  chunk,
+  index,
+  isNear,
+  roadMat,
+  curbMat,
+  stripeMat,
+  yellowMat,
+  bldgMat,
+  roofMat,
+  parkMat,
+  waterMat,
+  trunkMat,
+  canopyMat,
+  pillarMat,
+  lampPoleMat,
+  lampHeadMat,
+}: {
+  chunk: OsmChunkData
+  index: OsmSpatialIndex
+  isNear: boolean
+  roadMat: MeshStandardMaterial
+  curbMat: MeshStandardMaterial
+  stripeMat: MeshBasicMaterial
+  yellowMat: MeshBasicMaterial
+  bldgMat: MeshStandardMaterial
+  roofMat: MeshStandardMaterial
+  parkMat: MeshStandardMaterial
+  waterMat: MeshStandardMaterial
+  trunkMat: MeshStandardMaterial
+  canopyMat: MeshStandardMaterial
+  pillarMat: MeshStandardMaterial
+  lampPoleMat: MeshStandardMaterial
+  lampHeadMat: MeshStandardMaterial
+}) {
+  const bldgRef = useRef<InstancedMesh>(null)
+  const roofRef = useRef<InstancedMesh>(null)
+  const trunkRef = useRef<InstancedMesh>(null)
+  const canopyRef = useRef<InstancedMesh>(null)
+  const pillarRef = useRef<InstancedMesh>(null)
+  const lampPoleRef = useRef<InstancedMesh>(null)
+  const lampHeadRef = useRef<InstancedMesh>(null)
+
+  const geos = useMemo(() => {
+    const roadPack = buildChunkRoadGeometries(chunk.roads, isNear)
+    const parkGeo = buildPolyBatchGeometry(chunk.parks, index, false, 0.025)
+    const waterGeo = buildPolyBatchGeometry(chunk.water, index, true, 0.03)
+    return { ...roadPack, parkGeo, waterGeo }
+  }, [chunk, index, isNear])
+
+  useEffect(() => {
+    return () => {
+      geos.roadGeo?.dispose()
+      geos.curbGeo?.dispose()
+      geos.stripeGeo?.dispose()
+      geos.yellowGeo?.dispose()
+      geos.parkGeo?.dispose()
+      geos.waterGeo?.dispose()
+    }
+  }, [geos])
+
+  // Populate deterministic real park trees inside real OSM park polygons (only for Near chunks)
+  const treeCoords = useMemo(() => {
+    if (!isNear || chunk.parks.length === 0) return []
+    const pts: Array<{ x: number; z: number; s: number; shade: number }> = []
+    for (const pi of chunk.parks) {
+      const pb = index.parks[pi]
+      const count = Math.min(28, Math.max(2, Math.floor(pb.area / 1200)))
+      for (let k = 0; k < count; k++) {
+        const hx = hash2(pb.cx + k * 13.7, pb.cz - k * 7.3)
+        const hz = hash2(pb.cz + k * 19.1, pb.cx + k * 5.9)
+        const tx = pb.minX + (pb.maxX - pb.minX) * hx
+        const tz = pb.minZ + (pb.maxZ - pb.minZ) * hz
+        if (!pointInPoly(tx, tz, pb.poly.pts)) continue
+        pts.push({ x: tx, z: tz, s: 0.78 + hx * 0.62, shade: 0.78 + hz * 0.42 })
+        if (pts.length >= 110) break
+      }
+      if (pts.length >= 110) break
+    }
+    return pts
+  }, [chunk.parks, index.parks, isNear])
+
+  // Populate instanced buildings & roof trims
+  useEffect(() => {
+    const bm = bldgRef.current
+    const rm = roofRef.current
+    if (!bm || !rm) return
+    const list = chunk.buildings
+    const bldgs = index.data.buildings
+    for (let i = 0; i < list.length; i++) {
+      const b = bldgs[list[i]]
+      const [bx, bz, bw, bd, ang, h, minH, colour] = b
+      const wallH = Math.max(3.5, h - minH)
+      _tmpObj.position.set(bx, minH + wallH * 0.5, bz)
+      _tmpObj.rotation.set(0, -ang, 0)
+      _tmpObj.scale.set(bw, wallH, bd)
+      _tmpObj.updateMatrix()
+      bm.setMatrixAt(i, _tmpObj.matrix)
+
+      // Roof cap
+      _tmpObj.position.set(bx, minH + wallH + 0.22, bz)
+      _tmpObj.scale.set(bw, 1, bd)
+      _tmpObj.updateMatrix()
+      rm.setMatrixAt(i, _tmpObj.matrix)
+
+      if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
+        _tmpCol.set(colour)
+      } else {
+        const pal = BLDG_PALETTE[Math.abs(Math.floor(bx * 0.37 + bz * 0.71)) % BLDG_PALETTE.length]
+        _tmpCol.set(pal)
+        const v = 0.9 + hash2(bx, bz) * 0.18
+        _tmpCol.multiplyScalar(v)
+      }
+      bm.setColorAt(i, _tmpCol)
+    }
+    bm.instanceMatrix.needsUpdate = true
+    if (bm.instanceColor) bm.instanceColor.needsUpdate = true
+    bm.computeBoundingSphere()
+    rm.instanceMatrix.needsUpdate = true
+    rm.computeBoundingSphere()
+  }, [chunk.buildings, index.data.buildings])
+
+  // Populate trees
+  useEffect(() => {
+    const tm = trunkRef.current
+    const cm = canopyRef.current
+    if (!tm || !cm || treeCoords.length === 0) return
+    for (let i = 0; i < treeCoords.length; i++) {
+      const t = treeCoords[i]
+      _tmpObj.position.set(t.x, 1.9 * t.s, t.z)
+      _tmpObj.rotation.set(0, t.x * 0.2, 0)
+      _tmpObj.scale.set(t.s, t.s, t.s)
+      _tmpObj.updateMatrix()
+      tm.setMatrixAt(i, _tmpObj.matrix)
+
+      _tmpObj.position.set(t.x, 4.9 * t.s, t.z)
+      _tmpObj.rotation.set(t.z * 0.1, t.x * 0.3, 0)
+      _tmpObj.scale.set(t.s * 1.15, t.s * 0.78, t.s * 1.05)
+      _tmpObj.updateMatrix()
+      cm.setMatrixAt(i, _tmpObj.matrix)
+      _tmpCol.setRGB(0.18 * t.shade, 0.42 * t.shade, 0.21 * t.shade)
+      cm.setColorAt(i, _tmpCol)
+    }
+    tm.instanceMatrix.needsUpdate = true
+    tm.computeBoundingSphere()
+    cm.instanceMatrix.needsUpdate = true
+    if (cm.instanceColor) cm.instanceColor.needsUpdate = true
+    cm.computeBoundingSphere()
+  }, [treeCoords])
+
+  // Populate bridge concrete support pillars
+  useEffect(() => {
+    const pm = pillarRef.current
+    if (!pm || geos.pillars.length === 0) return
+    for (let i = 0; i < geos.pillars.length; i++) {
+      const p = geos.pillars[i]
+      _tmpObj.position.set(p.x, p.h * 0.5, p.z)
+      _tmpObj.rotation.set(0, 0, 0)
+      _tmpObj.scale.set(1, Math.max(0.5, p.h - 0.1), 1)
+      _tmpObj.updateMatrix()
+      pm.setMatrixAt(i, _tmpObj.matrix)
+    }
+    pm.instanceMatrix.needsUpdate = true
+    pm.computeBoundingSphere()
+  }, [geos.pillars])
+
+  // Populate streetlamps
+  useEffect(() => {
+    const pm = lampPoleRef.current
+    const hm = lampHeadRef.current
+    if (!pm || !hm || geos.lamps.length === 0) return
+    for (let i = 0; i < geos.lamps.length; i++) {
+      const l = geos.lamps[i]
+      _tmpObj.position.set(l.x, 3.1, l.z)
+      _tmpObj.rotation.set(0, l.rot, 0)
+      _tmpObj.scale.set(1, 1, 1)
+      _tmpObj.updateMatrix()
+      pm.setMatrixAt(i, _tmpObj.matrix)
+
+      _tmpObj.position.set(l.x + Math.sin(l.rot) * 0.45, 6.2, l.z + Math.cos(l.rot) * 0.45)
+      _tmpObj.updateMatrix()
+      hm.setMatrixAt(i, _tmpObj.matrix)
+    }
+    pm.instanceMatrix.needsUpdate = true
+    pm.computeBoundingSphere()
+    hm.instanceMatrix.needsUpdate = true
+    hm.computeBoundingSphere()
+  }, [geos.lamps])
+
+  return (
+    <group>
+      {geos.parkGeo && <mesh geometry={geos.parkGeo} material={parkMat} receiveShadow={isNear} />}
+      {geos.waterGeo && <mesh geometry={geos.waterGeo} material={waterMat} />}
+      {geos.roadGeo && <mesh geometry={geos.roadGeo} material={roadMat} receiveShadow={isNear} />}
+      {isNear && geos.curbGeo && <mesh geometry={geos.curbGeo} material={curbMat} receiveShadow />}
+      {isNear && geos.stripeGeo && <mesh geometry={geos.stripeGeo} material={stripeMat} />}
+      {isNear && geos.yellowGeo && <mesh geometry={geos.yellowGeo} material={yellowMat} />}
+
+      {chunk.buildings.length > 0 && (
+        <>
+          <instancedMesh
+            ref={bldgRef}
+            args={[_bldgUnitGeo, bldgMat, chunk.buildings.length]}
+            castShadow={false}
+            receiveShadow={isNear}
+          />
+          <instancedMesh
+            ref={roofRef}
+            args={[_roofUnitGeo, roofMat, chunk.buildings.length]}
+          />
+        </>
+      )}
+
+      {isNear && treeCoords.length > 0 && (
+        <>
+          <instancedMesh ref={trunkRef} args={[_trunkGeo, trunkMat, treeCoords.length]} />
+          <instancedMesh ref={canopyRef} args={[_canopyGeo, canopyMat, treeCoords.length]} />
+        </>
+      )}
+
+      {isNear && geos.pillars.length > 0 && (
+        <instancedMesh ref={pillarRef} args={[_pillarGeo, pillarMat, geos.pillars.length]} />
+      )}
+
+      {isNear && geos.lamps.length > 0 && (
+        <>
+          <instancedMesh ref={lampPoleRef} args={[_lampPoleGeo, lampPoleMat, geos.lamps.length]} />
+          <instancedMesh ref={lampHeadRef} args={[_lampHeadGeo, lampHeadMat, geos.lamps.length]} />
+        </>
+      )}
+    </group>
+  )
+}
+
+/** Realistic R/Y/G traffic signals only at major detected Bengaluru intersections near player. */
+function OsmTrafficSignals({ graph }: { graph: OsmRoadGraph }) {
+  const [center, setCenter] = useState<[number, number]>([0, 0])
+  const lastCheck = useRef(0)
+  const nsRedRef = useRef<InstancedMesh>(null)
+  const nsYelRef = useRef<InstancedMesh>(null)
+  const nsGrnRef = useRef<InstancedMesh>(null)
+  const ewRedRef = useRef<InstancedMesh>(null)
+  const ewYelRef = useRef<InstancedMesh>(null)
+  const ewGrnRef = useRef<InstancedMesh>(null)
+
+  const nearby = useMemo(() => {
+    return graph.signals.filter((s) => Math.hypot(s.x - center[0], s.z - center[1]) <= 620)
+  }, [graph.signals, center])
+
+  const poleGeo = useMemo(() => new CylinderGeometry(0.11, 0.14, 5.4, 6), [])
+  const armGeo = useMemo(() => new BoxGeometry(3.8, 0.18, 0.18), [])
+  const housingGeo = useMemo(() => new BoxGeometry(0.5, 1.35, 0.42), [])
+  const bulbGeo = useMemo(() => new BoxGeometry(0.28, 0.28, 0.48), [])
+  const poleMat = useMemo(() => new MeshStandardMaterial({ color: '#334155', roughness: 0.55, metalness: 0.7 }), [])
+  const houseMat = useMemo(() => new MeshStandardMaterial({ color: '#111827', roughness: 0.6 }), [])
+  const redMat = useMemo(() => new MeshBasicMaterial({ color: '#ff2b2b' }), [])
+  const yelMat = useMemo(() => new MeshBasicMaterial({ color: '#fbbf24' }), [])
+  const grnMat = useMemo(() => new MeshBasicMaterial({ color: '#22c55e' }), [])
+
+  useEffect(() => {
+    return () => {
+      poleGeo.dispose(); armGeo.dispose(); housingGeo.dispose(); bulbGeo.dispose()
+      poleMat.dispose(); houseMat.dispose(); redMat.dispose(); yelMat.dispose(); grnMat.dispose()
+    }
+  }, [poleGeo, armGeo, housingGeo, bulbGeo, poleMat, houseMat, redMat, yelMat, grnMat])
+
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05)
+    osmWorld.elapsedSec += dt
+    lastCheck.current += dt
+    if (lastCheck.current > 2.0) {
+      lastCheck.current = 0
+      if (Math.hypot(osmWorld.playerX - center[0], osmWorld.playerZ - center[1]) > 140) {
+        setCenter([osmWorld.playerX, osmWorld.playerZ])
+      }
+    }
+
+    const nsR = nsRedRef.current, nsY = nsYelRef.current, nsG = nsGrnRef.current
+    const ewR = ewRedRef.current, ewY = ewYelRef.current, ewG = ewGrnRef.current
+    if (!nsR || !nsY || !nsG || !ewR || !ewY || !ewG) return
+
+    const hide = (m: InstancedMesh, idx: number) => {
+      _mat.makeScale(0, 0, 0)
+      m.setMatrixAt(idx, _mat)
+    }
+    const show = (m: InstancedMesh, idx: number, x: number, y: number, z: number) => {
+      _mat.makeTranslation(x, y, z)
+      m.setMatrixAt(idx, _mat)
+    }
+
+    for (let i = 0; i < nearby.length; i++) {
+      const s = nearby[i]
+      const ph = evaluateOsmSignal(s, osmWorld.elapsedSec)
+      // NS gantry bulbs
+      ph.ns === 'red' ? show(nsR, i, s.x - 4.2, s.y + 5.75, s.z - 5.2) : hide(nsR, i)
+      ph.ns === 'yellow' ? show(nsY, i, s.x - 4.2, s.y + 5.38, s.z - 5.2) : hide(nsY, i)
+      ph.ns === 'green' ? show(nsG, i, s.x - 4.2, s.y + 5.01, s.z - 5.2) : hide(nsG, i)
+      // EW gantry bulbs
+      ph.ew === 'red' ? show(ewR, i, s.x + 5.2, s.y + 5.75, s.z + 4.2) : hide(ewR, i)
+      ph.ew === 'yellow' ? show(ewY, i, s.x + 5.2, s.y + 5.38, s.z + 4.2) : hide(ewY, i)
+      ph.ew === 'green' ? show(ewG, i, s.x + 5.2, s.y + 5.01, s.z + 4.2) : hide(ewG, i)
+    }
+    nsR.instanceMatrix.needsUpdate = true
+    nsY.instanceMatrix.needsUpdate = true
+    nsG.instanceMatrix.needsUpdate = true
+    ewR.instanceMatrix.needsUpdate = true
+    ewY.instanceMatrix.needsUpdate = true
+    ewG.instanceMatrix.needsUpdate = true
+  })
+
+  if (nearby.length === 0) return null
+
+  return (
+    <group>
+      {nearby.map((s) => (
+        <group key={s.id} position={[s.x, s.y, s.z]}>
+          {/* NS signal pole + mast */}
+          <mesh geometry={poleGeo} material={poleMat} position={[-6.0, 2.7, -5.2]} />
+          <mesh geometry={armGeo} material={poleMat} position={[-4.2, 5.25, -5.2]} />
+          <mesh geometry={housingGeo} material={houseMat} position={[-4.2, 5.38, -5.2]} />
+          {/* EW signal pole + mast */}
+          <mesh geometry={poleGeo} material={poleMat} position={[5.2, 2.7, 6.0]} />
+          <mesh geometry={armGeo} material={poleMat} position={[5.2, 5.25, 4.2]} rotation={[0, Math.PI / 2, 0]} />
+          <mesh geometry={housingGeo} material={houseMat} position={[5.2, 5.38, 4.2]} rotation={[0, Math.PI / 2, 0]} />
+          {/* Crisp Pedestrian Zebra Crossings & White Stop Lines on Major Approaches */}
+          {s.armAngles.slice(0, 4).map((ang, ai) => (
+            <group key={ai} rotation={[0, ang, 0]}>
+              {/* White stop line */}
+              <mesh position={[0, 0.1, 7.6]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[7.2, 0.48]} />
+                <meshBasicMaterial color="#f1f5f9" polygonOffset polygonOffsetFactor={-3} />
+              </mesh>
+              {/* Zebra crossing stripes */}
+              {[-2.8, -1.7, -0.6, 0.6, 1.7, 2.8].map((zx) => (
+                <mesh key={zx} position={[zx, 0.105, 5.5]} rotation={[-Math.PI / 2, 0, 0]}>
+                  <planeGeometry args={[0.58, 2.6]} />
+                  <meshBasicMaterial color="#f8fafc" polygonOffset polygonOffsetFactor={-3} />
+                </mesh>
+              ))}
+            </group>
+          ))}
+        </group>
+      ))}
+      <instancedMesh ref={nsRedRef} args={[bulbGeo, redMat, nearby.length]} frustumCulled={false} />
+      <instancedMesh ref={nsYelRef} args={[bulbGeo, yelMat, nearby.length]} frustumCulled={false} />
+      <instancedMesh ref={nsGrnRef} args={[bulbGeo, grnMat, nearby.length]} frustumCulled={false} />
+      <instancedMesh ref={ewRedRef} args={[bulbGeo, redMat, nearby.length]} frustumCulled={false} />
+      <instancedMesh ref={ewYelRef} args={[bulbGeo, yelMat, nearby.length]} frustumCulled={false} />
+      <instancedMesh ref={ewGrnRef} args={[bulbGeo, grnMat, nearby.length]} frustumCulled={false} />
+    </group>
+  )
+}
+
+/** In-world glowing taxi pickup / dropoff beacons synced to active job. */
+function ActiveJobBeacons() {
+  const pickupRef = useRef<Object3D>(null)
+  const dropoffRef = useRef<Object3D>(null)
+  const tRef = useRef(0)
+
+  useFrame((_, raw) => {
+    tRef.current += Math.min(raw, 0.05)
+    const p = osmWorld.activePickup
+    if (pickupRef.current) {
+      pickupRef.current.visible = !!p
+      if (p) {
+        const surf = osmWorld.sampleSurface(p[0], p[1])
+        pickupRef.current.position.set(p[0], surf.elevationY + 0.2, p[1])
+        pickupRef.current.rotation.y = tRef.current * 1.4
+      }
+    }
+    const d = osmWorld.activeDropoff
+    if (dropoffRef.current) {
+      dropoffRef.current.visible = !!d
+      if (d) {
+        const surf = osmWorld.sampleSurface(d[0], d[1])
+        dropoffRef.current.position.set(d[0], surf.elevationY + 0.2, d[1])
+        dropoffRef.current.rotation.y = -tRef.current * 1.4
+      }
+    }
+  })
+
+  return (
+    <>
+      <group ref={pickupRef} visible={false}>
+        <mesh position={[0, 4.5, 0]}>
+          <cylinderGeometry args={[0.28, 0.9, 9, 12, 1, true]} />
+          <meshBasicMaterial color="#22c55e" transparent opacity={0.26} side={DoubleSide} depthWrite={false} />
+        </mesh>
+      </group>
+      <group ref={dropoffRef} visible={false}>
+        <mesh position={[0, 4.5, 0]}>
+          <cylinderGeometry args={[0.28, 0.9, 9, 12, 1, true]} />
+          <meshBasicMaterial color="#22d3ee" transparent opacity={0.28} side={DoubleSide} depthWrite={false} />
+        </mesh>
+      </group>
+    </>
+  )
+}
+
+export function BengaluruOsmWorld({
+  index,
+  graph,
+  time = 'Day',
+}: {
+  index: OsmSpatialIndex
+  graph: OsmRoadGraph
+  time?: Time
+}) {
+  const camera = useThree((s) => s.camera)
+  const night = time === 'Night' || time === 'Evening'
+  const [streamCenter, setStreamCenter] = useState<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
+  const timerRef = useRef(0)
+
+  // Shared PBR materials across all streamed chunks (minimum draw calls!)
+  const facadeTex = useMemo(() => createBuildingFacadeTexture(night), [night])
+  const asphaltTex = useMemo(() => createAsphaltTileTexture(), [])
+  const sidewalkTex = useMemo(() => createSidewalkTileTexture(), [])
+
+  const mats = useMemo(() => {
+    const roadMat = new MeshStandardMaterial({
+      color: night ? '#525b66' : '#c6cbd1',
+      map: asphaltTex,
+      roughness: night ? 0.58 : 0.84,
+      metalness: 0.05,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+    const curbMat = new MeshStandardMaterial({
+      color: night ? '#717882' : '#d6d1c6',
+      map: sidewalkTex,
+      roughness: 0.88,
+      metalness: 0.0,
+      side: DoubleSide,
+    })
+    const stripeMat = new MeshBasicMaterial({ color: '#e5e7eb', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+    const yellowMat = new MeshBasicMaterial({ color: '#f5b82e', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+    const bldgMat = new MeshStandardMaterial({
+      color: '#ffffff',
+      map: facadeTex,
+      roughness: night ? 0.55 : 0.72,
+      metalness: 0.14,
+      emissive: night ? '#3b2e19' : '#000000',
+      emissiveMap: night ? facadeTex : null,
+      emissiveIntensity: night ? 0.55 : 0,
+    })
+    const roofMat = new MeshStandardMaterial({
+      color: night ? '#272c35' : '#646b70',
+      roughness: 0.9,
+      metalness: 0.05,
+    })
+    const parkMat = new MeshStandardMaterial({
+      color: night ? '#1b3b24' : '#3d7042',
+      roughness: 0.95,
+      metalness: 0.0,
+      side: DoubleSide,
+    })
+    const waterMat = new MeshStandardMaterial({
+      color: night ? '#0e3652' : '#1b7699',
+      roughness: 0.14,
+      metalness: 0.48,
+      side: DoubleSide,
+    })
+    const trunkMat = new MeshStandardMaterial({ color: '#5c4033', roughness: 0.95 })
+    const canopyMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 })
+    const pillarMat = new MeshStandardMaterial({ color: '#78716c', roughness: 0.86 })
+    const lampPoleMat = new MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.7 })
+    const lampHeadMat = new MeshStandardMaterial({
+      color: night ? '#fff3c4' : '#cbd5e1',
+      emissive: night ? '#ffbf47' : '#000000',
+      emissiveIntensity: night ? 1.8 : 0,
+      roughness: 0.3,
+    })
+    return {
+      roadMat, curbMat, stripeMat, yellowMat, bldgMat, roofMat,
+      parkMat, waterMat, trunkMat, canopyMat, pillarMat, lampPoleMat, lampHeadMat,
+    }
+  }, [facadeTex, asphaltTex, sidewalkTex, night])
+
+  useEffect(() => {
+    return () => {
+      facadeTex.dispose()
+      asphaltTex.dispose()
+      sidewalkTex.dispose()
+      Object.values(mats).forEach((m) => m.dispose())
+    }
+  }, [facadeTex, asphaltTex, sidewalkTex, mats])
+
+  // Stream chunks smoothly around player/camera every ~0.6s
+  useFrame((_, raw) => {
+    timerRef.current += Math.min(raw, 0.05)
+    if (timerRef.current < 0.6) return
+    timerRef.current = 0
+    const px = camera.position.x
+    const pz = camera.position.z
+    if (Math.hypot(px - streamCenter[0], pz - streamCenter[1]) > 140) {
+      setStreamCenter([px, pz])
+    }
+  })
+
+  const visibleChunks = useMemo(() => {
+    const out: Array<{ chunk: OsmChunkData; isNear: boolean }> = []
+    const ccx = chunkCoord(streamCenter[0])
+    const ccz = chunkCoord(streamCenter[1])
+    const span = Math.ceil(MID_DIST / CHUNK_SIZE) + 1
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dz = -span; dz <= span; dz++) {
+        const key = `${ccx + dx},${ccz + dz}`
+        const c = index.chunks.get(key)
+        if (!c) continue
+        const d = Math.hypot(c.worldX - streamCenter[0], c.worldZ - streamCenter[1])
+        if (d > MID_DIST + CHUNK_SIZE * 0.6) continue
+        out.push({ chunk: c, isNear: d <= NEAR_DIST + CHUNK_SIZE * 0.4 })
+      }
+    }
+    return out
+  }, [index, streamCenter])
+
+  // Ground terrain spanning beyond the full real Bengaluru bounding box into horizon fog
+  const groundGeo = useMemo(() => new PlaneGeometry(WORLD_HALF_W * 2.8, WORLD_HALF_D * 2.8), [])
+  useEffect(() => () => groundGeo.dispose(), [groundGeo])
+
+  return (
+    <group>
+      {/* Real-scale Bengaluru base earth plane (blends smoothly into horizon fog) */}
+      <mesh
+        geometry={groundGeo}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, -0.02, 0]}
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color={night ? '#1c2426' : '#858074'}
+          roughness={0.96}
+          metalness={0.0}
+        />
+      </mesh>
+
+      {/* Streamed 450m × 450m Real OpenStreetMap Chunks */}
+      {visibleChunks.map(({ chunk, isNear }) => (
+        <OsmChunkMesh
+          key={`${chunk.key}-${isNear ? 'n' : 'm'}`}
+          chunk={chunk}
+          index={index}
+          isNear={isNear}
+          {...mats}
+        />
+      ))}
+
+      {/* Real-scale Bengaluru R/Y/G traffic signals at major corridors */}
+      <OsmTrafficSignals graph={graph} />
+
+      {/* Active Taxi / Delivery Pickup & Dropoff Markers */}
+      <ActiveJobBeacons />
+    </group>
+  )
+}
