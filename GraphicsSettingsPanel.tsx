@@ -1,7 +1,10 @@
 import {
   PRESET_NAMES,
+  TRAFFIC_DENSITY_COUNTS,
+  TRAFFIC_DENSITY_PRESETS,
   applyPresetKeepPerf,
   detectGpuInfo,
+  getTrafficDensityPreset,
   type FpsTarget,
   type GraphicsSettings,
   type LightingQuality,
@@ -192,21 +195,26 @@ export function GraphicsSettingsPanel({
             className="h-1.5 w-full accent-amber-400"
           />
         </label>
-        <label className="block">
-          <div className="flex justify-between text-[10px] font-semibold">
+        <div>
+          <div className="mb-1 flex justify-between text-[10px] font-semibold">
             <span>Traffic Density</span>
-            <span className="text-amber-300">{settings.trafficDensity} vehicles</span>
+            <span className="text-amber-300">{getTrafficDensityPreset(settings.trafficDensity)} ({settings.trafficDensity})</span>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={68}
-            step={4}
-            value={settings.trafficDensity}
-            onChange={(e) => patch('trafficDensity', Number(e.target.value))}
-            className="h-1.5 w-full accent-amber-400"
-          />
-        </label>
+          <div className="grid grid-cols-4 gap-1">
+            {TRAFFIC_DENSITY_PRESETS.map((tp) => {
+              const cnt = TRAFFIC_DENSITY_COUNTS[tp]
+              return (
+                <Pill
+                  key={tp}
+                  active={settings.trafficDensity === cnt}
+                  onClick={() => patch('trafficDensity', cnt)}
+                >
+                  {tp === 'Very Low' ? 'V.Low' : tp} ({cnt})
+                </Pill>
+              )
+            })}
+          </div>
+        </div>
         <label className="block">
           <div className="flex justify-between text-[10px] font-semibold">
             <span>Pedestrian Density</span>
@@ -215,9 +223,9 @@ export function GraphicsSettingsPanel({
           <input
             type="range"
             min={0}
-            max={76}
+            max={32}
             step={4}
-            value={settings.pedestrianDensity}
+            value={Math.min(32, settings.pedestrianDensity)}
             onChange={(e) => patch('pedestrianDensity', Number(e.target.value))}
             className="h-1.5 w-full accent-amber-400"
           />

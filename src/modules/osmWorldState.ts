@@ -22,6 +22,31 @@ export interface ActiveOsmWorld {
 let _active: ActiveOsmWorld | null = null
 const _listeners = new Set<(w: ActiveOsmWorld | null) => void>()
 
+export interface OsmTrafficStats {
+  status: 'Initializing' | 'Active' | 'Disabled' | 'Error'
+  enabled: boolean
+  activeCount: number
+  visibleCount: number
+  corridorCount: number
+  movingCount: number
+  targetCount: number
+  spawnedTotal: number
+  failedSpawns: number
+  loadedGlbModels: number
+  fallbackModels: number
+  failedGlbModels: number
+  pedCount: number
+  pedNearCount: number
+  busStopWaiters: number
+  parkedCount: number
+  frameTicks: number
+  playerX: number
+  playerZ: number
+  lastError: string
+  pedError: string
+  parkedError: string
+}
+
 export const osmWorld = {
   /** Shared live simulation clock for synchronized R/Y/G Bengaluru signals & AI traffic. */
   elapsedSec: 0,
@@ -40,6 +65,31 @@ export const osmWorld = {
   currentRoadName: 'Mahatma Gandhi Road',
   /** Live AI vehicle positions for player-vs-AI soft separation & horn reactions. */
   aiVehicles: [] as Array<{ x: number; y: number; z: number; h: number; radius: number; speed: number }>,
+  /** Live AI traffic diagnostics (updated cleanly without React re-renders). */
+  trafficStats: {
+    status: 'Initializing',
+    enabled: true,
+    activeCount: 0,
+    visibleCount: 0,
+    corridorCount: 0,
+    movingCount: 0,
+    targetCount: 0,
+    spawnedTotal: 0,
+    failedSpawns: 0,
+    loadedGlbModels: 0,
+    fallbackModels: 0,
+    failedGlbModels: 0,
+    pedCount: 0,
+    pedNearCount: 0,
+    busStopWaiters: 0,
+    parkedCount: 0,
+    frameTicks: 0,
+    playerX: 0,
+    playerZ: 0,
+    lastError: '',
+    pedError: '',
+    parkedError: '',
+  } as OsmTrafficStats,
   /** Live active pickup / dropoff beacons for rendering in-world markers. */
   activePickup: null as [number, number] | null,
   activeDropoff: null as [number, number] | null,

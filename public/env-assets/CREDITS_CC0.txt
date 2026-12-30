@@ -1,0 +1,10 @@
+CC0 / Public Domain 3D Environment Assets — Rapid Taxi Simulator
+================================================================
+Source Repository: https://github.com/petroulacl/fps-buildings-env-kit
+All downloaded assets are CC0 1.0 Universal (Public Domain):
+  - Kenney (https://kenney.nl): City Kit Suburban 2.0, City Kit Roads 2.0 (CC0)
+  - Quaternius (https://quaternius.com): Stylized Nature MegaKit (CC0)
+  - ambientCG (https://ambientcg.com): Asphalt021, Concrete012, Grass004, Ground037, Bricks066 (CC0)
+
+PBR textures were downscaled from 2K JPG to 512x512 JPEG for 60 FPS desktop & Android performance.
+Re-run anytime via: node scripts/fetch-env-assets.mjs

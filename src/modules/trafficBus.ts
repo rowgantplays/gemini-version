@@ -26,6 +26,15 @@ export interface DebugContactEvent {
   until: number
 }
 
+export interface CrashSparkEvent {
+  x: number
+  y: number
+  z: number
+  nx: number
+  nz: number
+  severity: number
+}
+
 export const trafficBus = {
   playerBody: null as VehiclePhysicsBody | null,
   playerId: 'plr_local',
@@ -33,10 +42,24 @@ export const trafficBus = {
   aiBodies: [] as VehiclePhysicsBody[],
   spatialHash: new SpatialHash2D<VehiclePhysicsBody>(10),
   pendingAiImpacts: new Map<string, AiImpactFeedback>(),
+  pendingCrashSparks: [] as CrashSparkEvent[],
   debugContacts: [] as DebugContactEvent[],
   recentAccidentAt: 0,
   recentAccidentPos: [0, 0] as [number, number],
   recentAccidentSeverity: 0,
+}
+
+export function queueCrashSpark(
+  x: number,
+  y: number,
+  z: number,
+  nx: number,
+  nz: number,
+  severity: number,
+): void {
+  const list = trafficBus.pendingCrashSparks
+  list.push({ x, y, z, nx, nz, severity: Math.max(0.15, Math.min(1, severity)) })
+  if (list.length > 10) list.shift()
 }
 
 export function queueAiImpact(fb: AiImpactFeedback): void {

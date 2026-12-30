@@ -1,4 +1,4 @@
-# Bengaluru Rickshaw Simulator — Installable Android APK Guide
+# Rapid Taxi Simulator — Installable Android APK Guide
 
 This package contains the complete game source code, 3D GLB assets, custom icon & splash artwork, Netlify config, Capacitor 7 Android project (`android/`), **60 FPS mobile optimizations**, and **3 ways to get an installable `.apk`**.
 
@@ -11,7 +11,7 @@ This package contains the complete game source code, 3D GLB assets, custom icon 
 1. Upload/push this project to your GitHub repository (including `.github/workflows/build-android-apk.yml`).
 2. Open your repo on GitHub → click the **Actions** tab.
 3. Click **Build Installable Android APK** → click the latest run (or press **Run workflow**).
-4. When it finishes (about 2–3 minutes), download **`Bengaluru-Rickshaw-Simulator-release-apk`**.
+4. When it finishes (about 2–3 minutes), download **`Rapid-Taxi-Simulator-release-apk`**.
 5. Unzip it on your phone and tap **`app-release.apk`** to install!
 
 ---

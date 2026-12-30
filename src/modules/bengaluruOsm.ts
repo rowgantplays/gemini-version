@@ -160,6 +160,19 @@ export interface OsmChunkData {
   pois: OsmPoi[]
 }
 
+export interface OsmBuildingSanitizeStats {
+  original: number
+  finalCount: number
+  keptIntact: number
+  trimmed: number
+  removedForRoads: number
+  removedForRoundabouts: number
+  removedForWater: number
+  removedForDuplicates: number
+  junctionsChecked: number
+  roundaboutsChecked: number
+}
+
 export interface OsmSpatialIndex {
   data: OsmWorldData
   chunkSize: number
@@ -174,6 +187,7 @@ export interface OsmSpatialIndex {
   /** Fast 96m hash grid for O(1) water polygon tests. */
   waterGrid: Map<string, number[]>
   allSegs: OsmRoadSegRef[]
+  sanitizedStats: OsmBuildingSanitizeStats
 }
 
 const BLDG_CELL = 64
@@ -270,6 +284,595 @@ export function categorizeOsmPois(pois: OsmPoi[]): OsmPoiSets {
   return { restaurants, hospitals, colleges, fuelStations, shops, transitStops, pickupPoints }
 }
 
+// ─── Exact Road-Corridor, Junction, Roundabout, Bridge & Tunnel Clearance Sanitizer ───
+
+function pointToSegDist2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const vx = bx - ax
+  const vz = bz - az
+  const len2 = vx * vx + vz * vz
+  if (len2 < 1e-6) return Math.hypot(px - ax, pz - az)
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2))
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t))
+}
+
+function orient2D(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number {
+  return (bx - ax) * (cz - az) - (bz - az) * (cx - ax)
+}
+
+function segIntersectsSeg2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+): boolean {
+  return (
+    orient2D(ax, az, bx, bz, cx, cz) * orient2D(ax, az, bx, bz, dx, dz) < 0 &&
+    orient2D(cx, cz, dx, dz, ax, az) * orient2D(cx, cz, dx, dz, bx, bz) < 0
+  )
+}
+
+function segToLocalBoxDist(
+  au: number,
+  av: number,
+  bu: number,
+  bv: number,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+): number {
+  if (au >= u0 && au <= u1 && av >= v0 && av <= v1) return 0
+  if (bu >= u0 && bu <= u1 && bv >= v0 && bv <= v1) return 0
+  if (
+    segIntersectsSeg2D(au, av, bu, bv, u0, v0, u1, v0) ||
+    segIntersectsSeg2D(au, av, bu, bv, u1, v0, u1, v1) ||
+    segIntersectsSeg2D(au, av, bu, bv, u1, v1, u0, v1) ||
+    segIntersectsSeg2D(au, av, bu, bv, u0, v1, u0, v0)
+  ) {
+    return 0
+  }
+  let minD = pointToSegDist2D(u0, v0, au, av, bu, bv)
+  const d1 = pointToSegDist2D(u1, v0, au, av, bu, bv)
+  if (d1 < minD) minD = d1
+  const d2 = pointToSegDist2D(u1, v1, au, av, bu, bv)
+  if (d2 < minD) minD = d2
+  const d3 = pointToSegDist2D(u0, v1, au, av, bu, bv)
+  if (d3 < minD) minD = d3
+  const cuA = Math.max(u0, Math.min(u1, au))
+  const cvA = Math.max(v0, Math.min(v1, av))
+  const dA = Math.hypot(au - cuA, av - cvA)
+  if (dA < minD) minD = dA
+  const cuB = Math.max(u0, Math.min(u1, bu))
+  const cvB = Math.max(v0, Math.min(v1, bv))
+  const dB = Math.hypot(bu - cuB, bv - cvB)
+  if (dB < minD) minD = dB
+  return minD
+}
+
+/** Exact half-width buffer matching asphalt width + curb/sidewalk + flyover/tunnel safety margins. */
+export function getRoadClearanceHalfWidth(road: OsmRoad): number {
+  const hw = road.w * 0.5
+  let margin = 0.65
+  if (road.c === 'motorway' || road.c === 'trunk') margin = 2.8
+  else if (road.c === 'primary') margin = 2.4
+  else if (road.c === 'secondary') margin = 2.0
+  else if (road.c === 'tertiary') margin = 1.6
+  else if (road.c === 'minor') margin = 0.95
+  if (road.b === 1) margin = Math.max(margin, 2.5) // bridges & flyovers
+  if (road.l < 0) margin = Math.max(margin, 2.8) // tunnels & underpasses
+  return hw + margin
+}
+
+interface ClearJunction {
+  x: number
+  z: number
+  r: number
+}
+
+interface ClearRoundabout {
+  pts: Array<[number, number]>
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+}
+
+interface ClearSegEntry {
+  id: number
+  ax: number
+  az: number
+  bx: number
+  bz: number
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+  cw: number
+}
+
+/**
+ * Validates and cleans all building footprints against the real Bengaluru OSM road geometry:
+ *  - Detects highways, primary/secondary/tertiary/minor/service roads using exact width + sidewalk buffers
+ *  - Detects ALL junctions/intersections (interior & endpoint degree >= 3) with turning & crossing clearance
+ *  - Detects compact roundabout loops so islands and aprons remain clear
+ *  - Protects bridges, flyovers, tunnels, and water polygons
+ *  - Cleanly recesses roadside buildings that only clip an edge (preserving legitimate city blocks!)
+ *  - Completely removes buildings sitting on roads/junctions/bridges/tunnels or nested inside duplicates
+ *  - Guarantees visual meshes and physics collision boxes stay 100% synchronized
+ */
+function sanitizeOsmBuildings(
+  rawBuildings: OsmBuildingTuple[],
+  roads: OsmRoad[],
+  allSegs: OsmRoadSegRef[],
+  water: OsmPolyBounds[],
+  waterGrid: Map<string, number[]>,
+): { buildings: OsmBuildingTuple[]; stats: OsmBuildingSanitizeStats } {
+  const pushGrid = <T,>(grid: Map<string, T[]>, ix: number, iz: number, val: T) => {
+    const k = cellKey(ix, iz)
+    let list = grid.get(k)
+    if (!list) {
+      list = []
+      grid.set(k, list)
+    }
+    list.push(val)
+  }
+
+  // 1. Detect compact roundabout loops directly from original road polylines
+  const roundabouts: ClearRoundabout[] = []
+  for (let i = 0; i < roads.length; i++) {
+    const r = roads[i]
+    const pts = r.pts
+    if (pts.length < 4) continue
+    const first = pts[0]
+    const last = pts[pts.length - 1]
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) >= 4.0) continue
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    for (let k = 0; k < pts.length; k++) {
+      const px = pts[k][0]
+      const pz = pts[k][1]
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (pz < minZ) minZ = pz
+      if (pz > maxZ) maxZ = pz
+    }
+    const diam = Math.max(maxX - minX, maxZ - minZ)
+    if ((r.c !== 'service' && diam <= 65) || diam <= 40) {
+      roundabouts.push({ pts, minX, maxX, minZ, maxZ })
+    }
+  }
+
+  // 2. Build clearance segment grid + detect EVERY junction (interior & endpoint vertices, degree >= 3)
+  const segEntries: ClearSegEntry[] = new Array(allSegs.length)
+  const clearRoadGrid = new Map<string, ClearSegEntry[]>()
+  const nodeMap = new Map<string, { x: number; z: number; segDeg: number; maxHalfW: number; isMajor: boolean }>()
+
+  const touchVertex = (x: number, z: number, r: OsmRoad) => {
+    const nk = `${Math.round(x * 2)},${Math.round(z * 2)}`
+    let n = nodeMap.get(nk)
+    if (!n) {
+      n = { x, z, segDeg: 0, maxHalfW: 0, isMajor: false }
+      nodeMap.set(nk, n)
+    }
+    n.segDeg++
+    const hw = r.w * 0.5
+    if (hw > n.maxHalfW) n.maxHalfW = hw
+    if (r.c === 'motorway' || r.c === 'trunk' || r.c === 'primary' || r.c === 'secondary') {
+      n.isMajor = true
+    }
+  }
+
+  for (let i = 0; i < allSegs.length; i++) {
+    const seg = allSegs[i]
+    const cw = getRoadClearanceHalfWidth(seg.road)
+    const entry: ClearSegEntry = {
+      id: i,
+      ax: seg.ax,
+      az: seg.az,
+      bx: seg.bx,
+      bz: seg.bz,
+      minX: Math.min(seg.ax, seg.bx) - cw,
+      maxX: Math.max(seg.ax, seg.bx) + cw,
+      minZ: Math.min(seg.az, seg.bz) - cw,
+      maxZ: Math.max(seg.az, seg.bz) + cw,
+      cw,
+    }
+    segEntries[i] = entry
+    touchVertex(seg.ax, seg.az, seg.road)
+    touchVertex(seg.bx, seg.bz, seg.road)
+
+    const pad = cw + 1
+    const ix0 = Math.floor((Math.min(seg.ax, seg.bx) - pad) / ROAD_CELL)
+    const ix1 = Math.floor((Math.max(seg.ax, seg.bx) + pad) / ROAD_CELL)
+    const iz0 = Math.floor((Math.min(seg.az, seg.bz) - pad) / ROAD_CELL)
+    const iz1 = Math.floor((Math.max(seg.az, seg.bz) + pad) / ROAD_CELL)
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        pushGrid(clearRoadGrid, ix, iz, entry)
+      }
+    }
+  }
+
+  const juncGrid = new Map<string, ClearJunction[]>()
+  let junctionsChecked = 0
+  for (const n of nodeMap.values()) {
+    // Straight polyline continuation has deg == 2; >= 3 is a true junction / T-intersection / crossing
+    if (n.segDeg < 3) continue
+    const r = n.maxHalfW + (n.isMajor ? 5.2 : 2.1)
+    junctionsChecked++
+    const junc: ClearJunction = { x: n.x, z: n.z, r }
+    const ix0 = Math.floor((n.x - r) / ROAD_CELL)
+    const ix1 = Math.floor((n.x + r) / ROAD_CELL)
+    const iz0 = Math.floor((n.z - r) / ROAD_CELL)
+    const iz1 = Math.floor((n.z + r) / ROAD_CELL)
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        pushGrid(juncGrid, ix, iz, junc)
+      }
+    }
+  }
+
+  const segStamp = new Int32Array(allSegs.length)
+  let stamp = 0
+  const nearSegs: ClearSegEntry[] = []
+  const nearJuncs: ClearJunction[] = []
+  const localSegs: Array<{ au: number; av: number; bu: number; bv: number; cw: number }> = []
+  const localJuncs: Array<{ u: number; v: number; r: number }> = []
+
+  const clean: OsmBuildingTuple[] = []
+  let keptIntact = 0
+  let trimmed = 0
+  let removedForRoads = 0
+  let removedForRoundabouts = 0
+  let removedForWater = 0
+  let removedForDuplicates = 0
+
+  for (let i = 0; i < rawBuildings.length; i++) {
+    const b = rawBuildings[i]
+    const [bx, bz, bw, bd, ang, h, minH, col] = b
+    if (!Number.isFinite(bx) || !Number.isFinite(bz) || bw < 2.0 || bd < 2.0) {
+      removedForRoads++
+      continue
+    }
+
+    const hw = bw * 0.5
+    const hd = bd * 0.5
+    const cosF = Math.cos(ang)
+    const sinF = Math.sin(ang)
+    const maxR = Math.hypot(hw, hd)
+
+    // 3a. Roundabout island check (center or any corner inside roundabout polygon)
+    let inRoundabout = false
+    for (let ri = 0; ri < roundabouts.length; ri++) {
+      const rb = roundabouts[ri]
+      if (bx + maxR < rb.minX || bx - maxR > rb.maxX || bz + maxR < rb.minZ || bz - maxR > rb.maxZ) continue
+      if (pointInPoly(bx, bz, rb.pts)) {
+        inRoundabout = true
+        break
+      }
+      const c1x = bx + (-hw * cosF + hd * sinF)
+      const c1z = bz + (-hw * sinF - hd * cosF)
+      const c2x = bx + (hw * cosF + hd * sinF)
+      const c2z = bz + (hw * sinF - hd * cosF)
+      const c3x = bx + (hw * cosF - hd * sinF)
+      const c3z = bz + (hw * sinF + hd * cosF)
+      const c4x = bx + (-hw * cosF - hd * sinF)
+      const c4z = bz + (-hw * sinF + hd * cosF)
+      if (
+        pointInPoly(c1x, c1z, rb.pts) ||
+        pointInPoly(c2x, c2z, rb.pts) ||
+        pointInPoly(c3x, c3z, rb.pts) ||
+        pointInPoly(c4x, c4z, rb.pts)
+      ) {
+        inRoundabout = true
+        break
+      }
+    }
+    if (inRoundabout) {
+      removedForRoundabouts++
+      continue
+    }
+
+    // 3b. Water body polygon check (center inside water)
+    const wList = waterGrid.get(cellKey(Math.floor(bx / WATER_CELL), Math.floor(bz / WATER_CELL)))
+    if (wList) {
+      let inWater = false
+      for (let wi = 0; wi < wList.length; wi++) {
+        const wb = water[wList[wi]]
+        if (bx < wb.minX || bx > wb.maxX || bz < wb.minZ || bz > wb.maxZ) continue
+        if (pointInPoly(bx, bz, wb.poly.pts)) {
+          inWater = true
+          break
+        }
+      }
+      if (inWater) {
+        removedForWater++
+        continue
+      }
+    }
+
+    // 3c. Collect candidate road segments & junctions overlapped by this building's bounding box
+    const bMinX = bx - maxR
+    const bMaxX = bx + maxR
+    const bMinZ = bz - maxR
+    const bMaxZ = bz + maxR
+    const ix0 = Math.floor((bMinX - 16) / ROAD_CELL)
+    const ix1 = Math.floor((bMaxX + 16) / ROAD_CELL)
+    const iz0 = Math.floor((bMinZ - 16) / ROAD_CELL)
+    const iz1 = Math.floor((bMaxZ + 16) / ROAD_CELL)
+
+    stamp++
+    nearSegs.length = 0
+    nearJuncs.length = 0
+
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const ck = cellKey(ix, iz)
+        const sl = clearRoadGrid.get(ck)
+        if (sl) {
+          for (let k = 0; k < sl.length; k++) {
+            const s = sl[k]
+            if (segStamp[s.id] === stamp) continue
+            segStamp[s.id] = stamp
+            if (s.maxX < bMinX || s.minX > bMaxX || s.maxZ < bMinZ || s.minZ > bMaxZ) continue
+            nearSegs.push(s)
+          }
+        }
+        const jl = juncGrid.get(ck)
+        if (jl) {
+          for (let k = 0; k < jl.length; k++) {
+            const j = jl[k]
+            const dx = j.x - bx
+            const dz = j.z - bz
+            const lim = maxR + j.r
+            if (dx * dx + dz * dz <= lim * lim) {
+              nearJuncs.push(j)
+            }
+          }
+        }
+      }
+    }
+
+    if (nearSegs.length === 0 && nearJuncs.length === 0) {
+      clean.push(b)
+      keptIntact++
+      continue
+    }
+
+    // 3d. Immediate reject if building center lies directly inside ANY road/bridge/tunnel/junction zone
+    let centerBlocked = false
+    for (let k = 0; k < nearSegs.length; k++) {
+      const s = nearSegs[k]
+      if (pointToSegDist2D(bx, bz, s.ax, s.az, s.bx, s.bz) < s.cw) {
+        centerBlocked = true
+        break
+      }
+    }
+    if (!centerBlocked) {
+      for (let k = 0; k < nearJuncs.length; k++) {
+        const j = nearJuncs[k]
+        if (Math.hypot(bx - j.x, bz - j.z) < j.r) {
+          centerBlocked = true
+          break
+        }
+      }
+    }
+    if (centerBlocked) {
+      removedForRoads++
+      continue
+    }
+
+    // 3e. Transform nearby segments & junctions into building local (u, v) frame (matching Three.js -ang & isBlockedByOsmBuilding)
+    const cosA = Math.cos(-ang)
+    const sinA = Math.sin(-ang)
+    localSegs.length = 0
+    for (let k = 0; k < nearSegs.length; k++) {
+      const s = nearSegs[k]
+      const dax = s.ax - bx
+      const daz = s.az - bz
+      const dbx = s.bx - bx
+      const dbz = s.bz - bz
+      localSegs.push({
+        au: dax * cosA - daz * sinA,
+        av: dax * sinA + daz * cosA,
+        bu: dbx * cosA - dbz * sinA,
+        bv: dbx * sinA + dbz * cosA,
+        cw: s.cw,
+      })
+    }
+    localJuncs.length = 0
+    for (let k = 0; k < nearJuncs.length; k++) {
+      const j = nearJuncs[k]
+      const dx = j.x - bx
+      const dz = j.z - bz
+      localJuncs.push({
+        u: dx * cosA - dz * sinA,
+        v: dx * sinA + dz * cosA,
+        r: j.r,
+      })
+    }
+
+    // 3f. Iterative face-recess clipping: pull only encroaching walls behind road/junction clearance lines
+    let u0 = -hw
+    let u1 = hw
+    let v0 = -hd
+    let v1 = hd
+    let wasTrimmed = false
+    let failed = false
+
+    for (let iter = 0; iter < 5; iter++) {
+      let anyHit = false
+      for (let k = 0; k < localSegs.length; k++) {
+        const s = localSegs[k]
+        const d = segToLocalBoxDist(s.au, s.av, s.bu, s.bv, u0, u1, v0, v1)
+        if (d >= s.cw) continue
+        anyHit = true
+        wasTrimmed = true
+        const cu = (u0 + u1) * 0.5
+        const cv = (v0 + v1) * 0.5
+        const vx = s.bu - s.au
+        const vz = s.bv - s.av
+        const l2 = vx * vx + vz * vz
+        const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((cu - s.au) * vx + (cv - s.av) * vz) / l2))
+        const du = s.au + vx * t - cu
+        const dv = s.av + vz * t - cv
+        const pull = s.cw - d + 0.16
+        const halfU = Math.max(0.1, (u1 - u0) * 0.5)
+        const halfV = Math.max(0.1, (v1 - v0) * 0.5)
+        if (Math.abs(du) / halfU >= Math.abs(dv) / halfV) {
+          if (du > 0) u1 -= pull
+          else u0 += pull
+        } else {
+          if (dv > 0) v1 -= pull
+          else v0 += pull
+        }
+        if (u1 - u0 < 4.0 || v1 - v0 < 4.0) {
+          failed = true
+          break
+        }
+      }
+      if (failed) break
+
+      for (let k = 0; k < localJuncs.length; k++) {
+        const j = localJuncs[k]
+        const cuClamp = Math.max(u0, Math.min(u1, j.u))
+        const cvClamp = Math.max(v0, Math.min(v1, j.v))
+        const d = Math.hypot(j.u - cuClamp, j.v - cvClamp)
+        if (d >= j.r) continue
+        anyHit = true
+        wasTrimmed = true
+        const cu = (u0 + u1) * 0.5
+        const cv = (v0 + v1) * 0.5
+        const du = j.u - cu
+        const dv = j.v - cv
+        const pull = j.r - d + 0.16
+        const halfU = Math.max(0.1, (u1 - u0) * 0.5)
+        const halfV = Math.max(0.1, (v1 - v0) * 0.5)
+        if (Math.abs(du) / halfU >= Math.abs(dv) / halfV) {
+          if (du > 0) u1 -= pull
+          else u0 += pull
+        } else {
+          if (dv > 0) v1 -= pull
+          else v0 += pull
+        }
+        if (u1 - u0 < 4.0 || v1 - v0 < 4.0) {
+          failed = true
+          break
+        }
+      }
+      if (failed || !anyHit) break
+    }
+
+    // Strict post-trim verification: reject sliver buildings or any residual overlap
+    if (!failed && wasTrimmed) {
+      const newArea = (u1 - u0) * (v1 - v0)
+      if (newArea < bw * bd * 0.36) failed = true
+      if (!failed) {
+        for (let k = 0; k < localSegs.length; k++) {
+          const s = localSegs[k]
+          if (segToLocalBoxDist(s.au, s.av, s.bu, s.bv, u0, u1, v0, v1) < s.cw) {
+            failed = true
+            break
+          }
+        }
+      }
+      if (!failed) {
+        for (let k = 0; k < localJuncs.length; k++) {
+          const j = localJuncs[k]
+          const cuClamp = Math.max(u0, Math.min(u1, j.u))
+          const cvClamp = Math.max(v0, Math.min(v1, j.v))
+          if (Math.hypot(j.u - cuClamp, j.v - cvClamp) < j.r) {
+            failed = true
+            break
+          }
+        }
+      }
+    }
+
+    if (failed) {
+      removedForRoads++
+      continue
+    }
+
+    if (wasTrimmed) {
+      const duC = (u0 + u1) * 0.5
+      const dvC = (v0 + v1) * 0.5
+      // Forward rotate local offset back to world XZ (inverse of cosA/sinA)
+      const ncx = bx + (duC * cosF - dvC * sinF)
+      const ncz = bz + (duC * sinF + dvC * cosF)
+      clean.push([ncx, ncz, u1 - u0, v1 - v0, ang, h, minH, col])
+      trimmed++
+    } else {
+      clean.push(b)
+      keptIntact++
+    }
+  }
+
+  // 4. Deduplicate nested/overlapping buildings (larger anchor footprints win)
+  clean.sort((a, b) => b[2] * b[3] - a[2] * a[3])
+  const keptGrid = new Map<string, number[]>()
+  const finalBuildings: OsmBuildingTuple[] = []
+  for (let i = 0; i < clean.length; i++) {
+    const b = clean[i]
+    const [bx, bz, bw, bd] = b
+    const cell = keptGrid.get(cellKey(Math.floor(bx / BLDG_CELL), Math.floor(bz / BLDG_CELL)))
+    let nested = false
+    if (cell) {
+      for (let k = 0; k < cell.length; k++) {
+        const o = finalBuildings[cell[k]]
+        const cosA = Math.cos(-o[4])
+        const sinA = Math.sin(-o[4])
+        const dx = bx - o[0]
+        const dz = bz - o[1]
+        const u = dx * cosA - dz * sinA
+        const v = dx * sinA + dz * cosA
+        if (Math.abs(u) < o[2] * 0.45 && Math.abs(v) < o[3] * 0.45) {
+          nested = true
+          break
+        }
+      }
+    }
+    if (nested) {
+      removedForDuplicates++
+      continue
+    }
+    const idx = finalBuildings.length
+    finalBuildings.push(b)
+    const r = Math.hypot(bw, bd) * 0.5 + 1
+    const ix0 = Math.floor((bx - r) / BLDG_CELL)
+    const ix1 = Math.floor((bx + r) / BLDG_CELL)
+    const iz0 = Math.floor((bz - r) / BLDG_CELL)
+    const iz1 = Math.floor((bz + r) / BLDG_CELL)
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        pushGrid(keptGrid, ix, iz, idx)
+      }
+    }
+  }
+
+  return {
+    buildings: finalBuildings,
+    stats: {
+      original: rawBuildings.length,
+      finalCount: finalBuildings.length,
+      keptIntact,
+      trimmed,
+      removedForRoads,
+      removedForRoundabouts,
+      removedForWater,
+      removedForDuplicates,
+      junctionsChecked,
+      roundaboutsChecked: roundabouts.length,
+    },
+  }
+}
+
 /** Builds O(1) spatial hash grids + 450m chunk buckets for rendering and physics. */
 export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
   const chunks = new Map<string, OsmChunkData>()
@@ -304,24 +907,7 @@ export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
     list.push(val)
   }
 
-  // 1. Buildings -> chunks + collision hash grid
-  const bldgGrid = new Map<string, number[]>()
-  for (let i = 0; i < data.buildings.length; i++) {
-    const [bx, bz, bw, bd] = data.buildings[i]
-    ensureChunk(chunkCoord(bx), chunkCoord(bz)).buildings.push(i)
-    const r = Math.hypot(bw, bd) * 0.5 + 2
-    const ix0 = Math.floor((bx - r) / BLDG_CELL)
-    const ix1 = Math.floor((bx + r) / BLDG_CELL)
-    const iz0 = Math.floor((bz - r) / BLDG_CELL)
-    const iz1 = Math.floor((bz + r) / BLDG_CELL)
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        pushToGrid(bldgGrid, ix, iz, i)
-      }
-    }
-  }
-
-  // 2. Parks -> chunks
+  // 1. Parks -> chunks
   const parks: OsmPolyBounds[] = []
   for (let i = 0; i < data.parks.length; i++) {
     const pb = computePolyBounds(data.parks[i])
@@ -329,7 +915,7 @@ export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
     ensureChunk(chunkCoord(pb.cx), chunkCoord(pb.cz)).parks.push(i)
   }
 
-  // 3. Water bodies -> chunks + water hash grid
+  // 2. Water bodies -> chunks + water hash grid
   const water: OsmPolyBounds[] = []
   const waterGrid = new Map<string, number[]>()
   for (let i = 0; i < data.water.length; i++) {
@@ -347,7 +933,8 @@ export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
     }
   }
 
-  // 4. Roads -> segments with smooth bridge elevation + chunks + surface hash grid
+  // 3. Roads -> segments with smooth bridge elevation + chunks + surface hash grid
+  //    (Original road geometry, widths, and navigation data remain 100% untouched!)
   const roadGrid = new Map<string, OsmRoadSegRef[]>()
   const allSegs: OsmRoadSegRef[] = []
   for (const road of data.roads) {
@@ -406,13 +993,47 @@ export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
     }
   }
 
+  // 4. Sanitize ALL buildings against roads, highways, junctions, roundabouts, bridges, tunnels, water & duplicates
+  //    BEFORE populating chunks and bldgGrid so ZERO obstructed visuals or invisible colliders remain!
+  const { buildings: cleanBuildings, stats: sanitizedStats } = sanitizeOsmBuildings(
+    data.buildings,
+    data.roads,
+    allSegs,
+    water,
+    waterGrid,
+  )
+  const sanitizedData: OsmWorldData = {
+    ...data,
+    buildings: cleanBuildings,
+    stats: {
+      ...data.stats,
+      buildings: cleanBuildings.length,
+    },
+  }
+
+  const bldgGrid = new Map<string, number[]>()
+  for (let i = 0; i < cleanBuildings.length; i++) {
+    const [bx, bz, bw, bd] = cleanBuildings[i]
+    ensureChunk(chunkCoord(bx), chunkCoord(bz)).buildings.push(i)
+    const r = Math.hypot(bw, bd) * 0.5 + 2
+    const ix0 = Math.floor((bx - r) / BLDG_CELL)
+    const ix1 = Math.floor((bx + r) / BLDG_CELL)
+    const iz0 = Math.floor((bz - r) / BLDG_CELL)
+    const iz1 = Math.floor((bz + r) / BLDG_CELL)
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        pushToGrid(bldgGrid, ix, iz, i)
+      }
+    }
+  }
+
   // 5. POIs -> chunks
   for (const poi of data.pois) {
     ensureChunk(chunkCoord(poi.x), chunkCoord(poi.z)).pois.push(poi)
   }
 
   return {
-    data,
+    data: sanitizedData,
     chunkSize: CHUNK_SIZE,
     chunks,
     parks,
@@ -422,6 +1043,7 @@ export function buildOsmSpatialIndex(data: OsmWorldData): OsmSpatialIndex {
     roadGrid,
     waterGrid,
     allSegs,
+    sanitizedStats,
   }
 }
 

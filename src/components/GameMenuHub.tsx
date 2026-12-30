@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import splashBg from '../assets/images/rickshaw_splash_screen_1798357361976.jpg'
 import appLogo from '../assets/images/rickshaw_app_icon_1798357360995.jpg'
 import { MapView } from '../../gps'
@@ -8,7 +8,12 @@ import { JOB_META, VEHICLE_CATALOG, getVehicleDef, type GarageSave, type Vehicle
 import { CHAPTER_INFO, type CareerSave } from '../../career'
 import type { PlayerProfile } from '../../company'
 import type { Job } from '../../drive'
-import type { GraphicsSettings } from '../../graphicsSettings'
+import {
+  TRAFFIC_DENSITY_COUNTS,
+  TRAFFIC_DENSITY_PRESETS,
+  getTrafficDensityPreset,
+  type GraphicsSettings,
+} from '../../graphicsSettings'
 import { TIMES, type Time, type Weather } from '../../world'
 import type { JoystickConfig } from './BgmiJoystick'
 import { HelpGuidePanel } from './HelpGuidePanel'
@@ -73,6 +78,10 @@ export interface GameMenuHubProps {
   syncStatus: string
   onSaveLocal: () => void
   onSyncNow: () => void
+  onSaveBackup: () => void
+  onSelectRestoreBackup: (jsonText: string) => void
+  backupNotice?: { kind: 'ok' | 'err'; text: string } | null
+  onDismissBackupNotice?: () => void
   onLogout: () => void
   onStartJob: (job: Job, vehicleId?: string) => void
   onStartWalk: () => void
@@ -294,7 +303,10 @@ export function GameMenuHub(props: GameMenuHubProps) {
     syncStatus,
     onSaveLocal,
     onSyncNow,
-    onLogout,
+    onSaveBackup,
+    onSelectRestoreBackup,
+    backupNotice,
+    onDismissBackupNotice,
     onStartJob,
     onStartWalk,
     onOpenShowroom,
@@ -305,6 +317,7 @@ export function GameMenuHub(props: GameMenuHubProps) {
     onOpenLivery,
   } = props
 
+  const restoreFileRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const activeCategoryId: MenuCategoryId =
     menu === 'main' ? 'play' : (normalizeMenuKey(menu) as MenuCategoryId)
@@ -930,21 +943,33 @@ export function GameMenuHub(props: GameMenuHubProps) {
               </button>
             </div>
             <div className="rounded-xl border border-white/10 bg-slate-900/75 p-4 space-y-4">
-              <label className="block">
-                <div className="flex justify-between text-xs font-semibold">
+              <div>
+                <div className="mb-2 flex justify-between text-xs font-semibold">
                   <span className="text-slate-200">AI Traffic Density</span>
-                  <span className="text-amber-300 tabular-nums">{gfx.trafficDensity} vehicles</span>
+                  <span className="text-amber-300 tabular-nums">
+                    {getTrafficDensityPreset(gfx.trafficDensity)} · {gfx.trafficDensity} vehicles
+                  </span>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={68}
-                  step={4}
-                  value={gfx.trafficDensity}
-                  onChange={(e) => onGfxChange({ ...gfx, trafficDensity: Number(e.target.value), preset: 'Custom' })}
-                  className="mt-1.5 h-2 w-full accent-amber-400"
-                />
-              </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {TRAFFIC_DENSITY_PRESETS.map((tp) => {
+                    const cnt = TRAFFIC_DENSITY_COUNTS[tp]
+                    return (
+                      <button
+                        key={tp}
+                        type="button"
+                        onClick={() => onGfxChange({ ...gfx, trafficDensity: cnt, preset: 'Custom' })}
+                        className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+                          gfx.trafficDensity === cnt
+                            ? 'bg-amber-400 text-slate-950 shadow'
+                            : 'bg-white/10 text-slate-100 hover:bg-white/20'
+                        }`}
+                      >
+                        {tp} ({cnt})
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">Time of Day (affects rush-hour traffic)</span>
@@ -1038,39 +1063,53 @@ export function GameMenuHub(props: GameMenuHubProps) {
       case 'saves':
         return (
           <div className="space-y-5">
-            <div className="rounded-xl border border-white/10 bg-slate-900/75 p-4 text-xs text-slate-300 space-y-1">
-              <div className="font-bold text-white">Save Status</div>
+            <div className="rounded-xl border border-emerald-400/25 bg-emerald-950/35 p-4 text-xs text-emerald-100 space-y-1">
+              <div className="font-bold text-emerald-300">Local Save Status (No Login Required)</div>
               <p>{syncStatus}</p>
             </div>
+            {backupNotice && (
+              <div
+                className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+                  backupNotice.kind === 'ok'
+                    ? 'border-emerald-400/40 bg-emerald-900/50 text-emerald-100'
+                    : 'border-rose-400/40 bg-rose-950/70 text-rose-100'
+                }`}
+              >
+                <span>{backupNotice.text}</span>
+                {onDismissBackupNotice && (
+                  <button type="button" onClick={onDismissBackupNotice} className="rounded px-2 py-0.5 text-[11px] hover:bg-white/10">
+                    ✕
+                  </button>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <ActionTile
                 accent
                 title={saved ? 'Game Saved!' : 'Save Game Locally'}
-                desc="Save wallet, vehicles, speed settings, loans, audio, and career progress to this device."
+                desc="Save profile, wallet, bank balance, vehicles, loans, settings, and career progress on this device."
                 cta={saved ? 'Saved Just Now' : 'Save Now'}
                 onClick={onSaveLocal}
               />
               <ActionTile
-                title="Cloud Sync Now"
-                desc="Push your latest save snapshot to your signed-in cloud account."
-                cta="Sync Progress"
-                onClick={onSyncNow}
+                accent
+                title="SAVE BACKUP"
+                desc="Export a complete backup file (.json) including profile, career, wallet, bank, vehicles, purchases, loans, job history, and settings."
+                cta="Export Backup File"
+                onClick={onSaveBackup}
               />
               <ActionTile
-                title="Offline Profiles & JSON Backup"
-                desc="Create or switch offline profiles, export a .json backup file, or restore an exported file."
-                cta="Open Backup Manager"
+                title="RESTORE BACKUP"
+                desc="Pick a previously exported backup (.json) file. You will review and confirm before existing progress is overwritten."
+                cta="Choose Backup File"
+                onClick={() => restoreFileRef.current?.click()}
+              />
+              <ActionTile
+                title="Offline Profiles & Statistics"
+                desc="View earnings history, trips, achievements, or switch between local player profiles."
+                cta="Open Statistics"
                 onClick={onOpenStats}
               />
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="min-h-[44px] rounded-lg border border-white/15 bg-white/8 px-4 text-xs font-semibold text-slate-100 hover:bg-white/15"
-              >
-                Sign Out ({profile.displayName})
-              </button>
             </div>
           </div>
         )
@@ -1187,21 +1226,33 @@ export function GameMenuHub(props: GameMenuHubProps) {
                   title="Traffic & Vehicle Speed"
                   desc="Balance realism and Android FPS or cap vehicle speeds."
                 />
-                <label className="block">
-                  <div className="flex justify-between text-xs font-semibold">
+                <div>
+                  <div className="mb-2 flex justify-between text-xs font-semibold">
                     <span className="text-slate-200">AI Traffic Density</span>
-                    <span className="text-amber-300 tabular-nums">{gfx.trafficDensity} vehicles</span>
+                    <span className="text-amber-300 tabular-nums">
+                      {getTrafficDensityPreset(gfx.trafficDensity)} · {gfx.trafficDensity} vehicles
+                    </span>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={68}
-                    step={4}
-                    value={gfx.trafficDensity}
-                    onChange={(e) => onGfxChange({ ...gfx, trafficDensity: Number(e.target.value), preset: 'Custom' })}
-                    className="mt-1.5 h-2 w-full accent-amber-400"
-                  />
-                </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {TRAFFIC_DENSITY_PRESETS.map((tp) => {
+                      const cnt = TRAFFIC_DENSITY_COUNTS[tp]
+                      return (
+                        <button
+                          key={tp}
+                          type="button"
+                          onClick={() => onGfxChange({ ...gfx, trafficDensity: cnt, preset: 'Custom' })}
+                          className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
+                            gfx.trafficDensity === cnt
+                              ? 'bg-amber-400 text-slate-950 shadow'
+                              : 'bg-white/10 text-slate-100 hover:bg-white/20'
+                          }`}
+                        >
+                          {tp} ({cnt})
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('speed')}
@@ -1234,6 +1285,60 @@ export function GameMenuHub(props: GameMenuHubProps) {
                   onReset={() => onControlConfigChange(DEFAULT_CONTROL_CONFIG)}
                 />
               </div>
+            </div>
+
+            {/* Local Save & Backup File Section */}
+            <div className="rounded-xl border border-emerald-400/30 bg-slate-900/80 p-4 space-y-3">
+              <SectionHeading
+                title="Local Save & Backup File"
+                desc="Your progress is auto-saved offline on this device (no login required). Export or restore a full backup file anytime."
+              />
+              <p className="text-[11px] text-emerald-200/85">{syncStatus}</p>
+              {backupNotice && (
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                    backupNotice.kind === 'ok'
+                      ? 'border-emerald-400/40 bg-emerald-900/50 text-emerald-100'
+                      : 'border-rose-400/40 bg-rose-950/70 text-rose-100'
+                  }`}
+                >
+                  <span>{backupNotice.text}</span>
+                  {onDismissBackupNotice && (
+                    <button type="button" onClick={onDismissBackupNotice} className="rounded px-2 py-0.5 text-[11px] hover:bg-white/10">
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={onSaveBackup}
+                  className="min-h-[44px] rounded-xl bg-amber-400 px-5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  SAVE BACKUP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => restoreFileRef.current?.click()}
+                  className="min-h-[44px] rounded-xl border border-sky-400/45 bg-sky-500/20 px-5 text-xs font-black text-sky-200 hover:bg-sky-500/30"
+                >
+                  RESTORE BACKUP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveLocal()
+                    void onSyncNow()
+                  }}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  {saved ? 'Saved Locally!' : 'Save Progress Now'}
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                Includes profile, career, wallet, bank balance, vehicles, purchases, loans, settings, job history, liveries, and GLB alignment configs.
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -1368,6 +1473,23 @@ export function GameMenuHub(props: GameMenuHubProps) {
           </div>
         </main>
       </div>
+      <input
+        ref={restoreFileRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          try {
+            const text = await file.text()
+            onSelectRestoreBackup(text)
+          } catch {
+            // Handled via backup notice in parent
+          }
+        }}
+      />
     </div>
   )
 }

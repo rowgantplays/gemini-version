@@ -49,7 +49,7 @@ export const AUTO = [auto]
 
 // Traffic GLB fleet definitions: [url, name, targetLengthInMetres]
 // True real-world metre proportions matching 1.75m humans (auto 2.75m, cars 4.0-4.7m, buses 10.2-11.6m)
-const FLEET_DEFS: [string, string, number][] = [
+export const FLEET_DEFS: [string, string, number][] = [
   [coupe, 'Coupe', 4.55],
   [modern, 'Modern Sedan', 4.7],
   [c1, 'Hatchback', 4.0],

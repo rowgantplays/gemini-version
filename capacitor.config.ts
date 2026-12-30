@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'com.bengaluru.rickshaw',
-  appName: 'Bengaluru Rickshaw Simulator',
+  appName: 'Rapid Taxi Simulator',
   webDir: 'dist',
   android: {
     allowMixedContent: false,

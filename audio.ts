@@ -19,7 +19,117 @@ class SoundEngine {
   private musicTimer: number | null = null
   private running = false
   private lastTickTime = 0
+  private lastCrashTime = 0
+  private crashNoiseBuf: AudioBuffer | null = null
   private lastGear = 1
+
+  private getCrashNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.crashNoiseBuf && this.crashNoiseBuf.sampleRate === ctx.sampleRate) return this.crashNoiseBuf
+    const len = Math.floor(ctx.sampleRate * 1.1)
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) {
+      // Slightly metallic jagged noise distribution
+      const r = Math.random() * 2 - 1
+      data[i] = r * (0.65 + 0.35 * Math.sin(i * 0.19))
+    }
+    this.crashNoiseBuf = buf
+    return buf
+  }
+
+  /**
+   * Realistic layered procedural crash sound (thud + crumpled metal crunch + glass shatter + scrape).
+   * Tuned distinctly for scooter, auto-rickshaw, taxi/car, and bus/truck. Zero external downloads.
+   */
+  public playCrash(
+    kind: EngineKind = 'car',
+    severity01 = 0.5,
+    surface: 'vehicle' | 'wall' | 'scrape' = 'vehicle',
+    pan = 0,
+  ) {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+    if (now - this.lastCrashTime < 0.11) return
+    this.lastCrashTime = now
+
+    const sev = Math.max(0.12, Math.min(1, severity01))
+    const panner = ctx.createStereoPanner()
+    panner.pan.value = Math.max(-1, Math.min(1, pan))
+    panner.connect(this.masterGain)
+
+    // 1. Low-frequency body thud (scaled by vehicle mass/structure)
+    const thud = ctx.createOscillator()
+    const thudGain = ctx.createGain()
+    thud.type = kind === 'bike' ? 'triangle' : 'sine'
+    const baseHz =
+      surface === 'wall'
+        ? kind === 'bus' ? 88 : kind === 'bike' ? 185 : kind === 'auto' ? 140 : 112
+        : kind === 'bus' ? 82 : kind === 'bike' ? 215 : kind === 'auto' ? 158 : 118
+    thud.frequency.setValueAtTime(baseHz, now)
+    thud.frequency.exponentialRampToValueAtTime(Math.max(24, baseHz * 0.28), now + 0.16 + sev * 0.14)
+    thudGain.gain.setValueAtTime(0.001, now)
+    thudGain.gain.linearRampToValueAtTime((surface === 'scrape' ? 0.14 : 0.36) * sev, now + 0.008)
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + sev * 0.18)
+    thud.connect(thudGain)
+    thudGain.connect(panner)
+    thud.start(now)
+    thud.stop(now + 0.44)
+
+    // 2. Bandpass-filtered metal crunch / crumple noise burst
+    const noise = ctx.createBufferSource()
+    noise.buffer = this.getCrashNoiseBuffer(ctx)
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.setValueAtTime(
+      surface === 'wall' ? 520 : kind === 'bike' ? 1850 : kind === 'auto' ? 1320 : 880,
+      now,
+    )
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.24 + sev * 0.28)
+    filter.Q.value = kind === 'auto' || kind === 'bike' ? 1.85 : 1.15
+    const nGain = ctx.createGain()
+    nGain.gain.setValueAtTime(0.001, now)
+    nGain.gain.linearRampToValueAtTime((surface === 'scrape' ? 0.18 : 0.34) * sev, now + 0.012)
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + (surface === 'scrape' ? 0.26 : 0.28 + sev * 0.34))
+    noise.connect(filter)
+    filter.connect(nGain)
+    nGain.connect(panner)
+    noise.start(now)
+    noise.stop(now + 0.72)
+
+    // 3. Secondary hollow metallic rattle / fender clatter for auto & scooter
+    if ((kind === 'auto' || kind === 'bike') && sev >= 0.28) {
+      const clank = ctx.createOscillator()
+      const cGain = ctx.createGain()
+      clank.type = 'square'
+      clank.frequency.setValueAtTime(kind === 'bike' ? 620 : 410, now + 0.03)
+      clank.frequency.exponentialRampToValueAtTime(140, now + 0.19)
+      cGain.gain.setValueAtTime(0.09 * sev, now + 0.03)
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22)
+      clank.connect(cGain)
+      cGain.connect(panner)
+      clank.start(now + 0.03)
+      clank.stop(now + 0.24)
+    }
+
+    // 4. High-frequency glass shatter / headlight pop on strong vehicle impacts
+    if (surface === 'vehicle' && sev >= 0.48) {
+      const shardNoise = ctx.createBufferSource()
+      shardNoise.buffer = this.getCrashNoiseBuffer(ctx)
+      const hp = ctx.createBiquadFilter()
+      hp.type = 'highpass'
+      hp.frequency.setValueAtTime(3400, now + 0.04)
+      const sGain = ctx.createGain()
+      sGain.gain.setValueAtTime(0.001, now + 0.04)
+      sGain.gain.linearRampToValueAtTime(0.14 * sev, now + 0.055)
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36 + sev * 0.18)
+      shardNoise.connect(hp)
+      hp.connect(sGain)
+      sGain.connect(panner)
+      shardNoise.start(now + 0.04)
+      shardNoise.stop(now + 0.62)
+    }
+  }
 
   public isMuted(): boolean {
     return this.muted

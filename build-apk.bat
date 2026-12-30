@@ -1,5 +1,5 @@
 @echo off
-echo === Building Bengaluru Rickshaw Simulator Android APK ===
+echo === Building Rapid Taxi Simulator Android APK ===
 call npm install
 if errorlevel 1 exit /b 1
 call npm run android:sync

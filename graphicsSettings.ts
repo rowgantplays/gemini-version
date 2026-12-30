@@ -1,8 +1,24 @@
 export type PresetName = 'Low' | 'Medium' | 'High' | 'Ultra'
+export type TrafficDensityPreset = 'Very Low' | 'Low' | 'Medium' | 'High'
 export type TextureQuality = 'Low' | 'Medium' | 'High'
 export type ReflectionQuality = 'Off' | 'Low' | 'Medium' | 'High'
 export type LightingQuality = 'Basic' | 'Standard' | 'Enhanced'
 export type FpsTarget = 30 | 60 | 120
+
+export const TRAFFIC_DENSITY_PRESETS: readonly TrafficDensityPreset[] = ['Very Low', 'Low', 'Medium', 'High']
+export const TRAFFIC_DENSITY_COUNTS: Record<TrafficDensityPreset, number> = {
+  'Very Low': 8,
+  Low: 12,
+  Medium: 15,
+  High: 25,
+}
+
+export function getTrafficDensityPreset(count: number): TrafficDensityPreset {
+  if (count <= 8) return 'Very Low'
+  if (count <= 12) return 'Low'
+  if (count <= 18) return 'Medium'
+  return 'High'
+}
 
 export interface GraphicsSettings {
   preset: PresetName | 'Custom'
@@ -13,8 +29,8 @@ export interface GraphicsSettings {
   reflectionQuality: ReflectionQuality
   viewDistance: 320 | 650 | 1200 | 2400
   vegetationDensity: number // 0.35 .. 1.0
-  trafficDensity: number // 0 .. 68
-  pedestrianDensity: number // 0 .. 76
+  trafficDensity: number // 0 .. 25 (Very Low=8, Low=12, Medium=15, High=25)
+  pedestrianDensity: number // 0 .. 32
   ambientOcclusion: boolean
   lightingQuality: LightingQuality
   renderScale: 0.65 | 0.8 | 1.0 | 1.25 | 1.5
@@ -27,6 +43,7 @@ export interface GraphicsSettings {
   collisionRealism: 'Arcade' | 'Standard' | 'Realistic'
   accidentDamage: number // 0 .. 1.5
   debugCollisions: boolean
+  trafficPerfMigratedV1?: boolean
 }
 
 export const PRESET_NAMES: readonly PresetName[] = ['Low', 'Medium', 'High', 'Ultra']
@@ -41,20 +58,21 @@ export const GRAPHICS_PRESETS: Record<PresetName, GraphicsSettings> = {
     reflectionQuality: 'Off',
     viewDistance: 320,
     vegetationDensity: 0.4,
-    trafficDensity: 16,
-    pedestrianDensity: 16,
+    trafficDensity: 8,
+    pedestrianDensity: 12,
     ambientOcclusion: false,
     lightingQuality: 'Basic',
     renderScale: 0.65,
     fpsTarget: 30,
     autoQuality: true,
-    showPerfOverlay: false,
+    showPerfOverlay: true,
     physicsQuality: 'Low',
     cameraSensitivity: 1.0,
     cameraShake: 0.2,
     collisionRealism: 'Standard',
     accidentDamage: 1.0,
     debugCollisions: false,
+    trafficPerfMigratedV1: true,
   },
   Medium: {
     preset: 'Medium',
@@ -65,20 +83,21 @@ export const GRAPHICS_PRESETS: Record<PresetName, GraphicsSettings> = {
     reflectionQuality: 'Low',
     viewDistance: 650,
     vegetationDensity: 0.65,
-    trafficDensity: 28,
-    pedestrianDensity: 28,
+    trafficDensity: 8,
+    pedestrianDensity: 16,
     ambientOcclusion: true,
     lightingQuality: 'Standard',
     renderScale: 0.8,
     fpsTarget: 60,
     autoQuality: true,
-    showPerfOverlay: false,
+    showPerfOverlay: true,
     physicsQuality: 'Medium',
     cameraSensitivity: 1.0,
     cameraShake: 0.25,
     collisionRealism: 'Standard',
     accidentDamage: 1.0,
     debugCollisions: false,
+    trafficPerfMigratedV1: true,
   },
   High: {
     preset: 'High',
@@ -89,20 +108,21 @@ export const GRAPHICS_PRESETS: Record<PresetName, GraphicsSettings> = {
     reflectionQuality: 'Medium',
     viewDistance: 1200,
     vegetationDensity: 0.85,
-    trafficDensity: 44,
-    pedestrianDensity: 48,
+    trafficDensity: 8,
+    pedestrianDensity: 20,
     ambientOcclusion: true,
     lightingQuality: 'Enhanced',
     renderScale: 1.0,
     fpsTarget: 60,
     autoQuality: true,
-    showPerfOverlay: false,
+    showPerfOverlay: true,
     physicsQuality: 'High',
     cameraSensitivity: 1.0,
     cameraShake: 0.25,
     collisionRealism: 'Realistic',
     accidentDamage: 1.0,
     debugCollisions: false,
+    trafficPerfMigratedV1: true,
   },
   Ultra: {
     preset: 'Ultra',
@@ -113,20 +133,21 @@ export const GRAPHICS_PRESETS: Record<PresetName, GraphicsSettings> = {
     reflectionQuality: 'High',
     viewDistance: 2400,
     vegetationDensity: 1.0,
-    trafficDensity: 60,
-    pedestrianDensity: 68,
+    trafficDensity: 15,
+    pedestrianDensity: 24,
     ambientOcclusion: true,
     lightingQuality: 'Enhanced',
     renderScale: 1.25,
-    fpsTarget: 120,
+    fpsTarget: 60,
     autoQuality: false,
-    showPerfOverlay: false,
+    showPerfOverlay: true,
     physicsQuality: 'Ultra',
     cameraSensitivity: 1.0,
     cameraShake: 0.28,
     collisionRealism: 'Realistic',
     accidentDamage: 1.0,
     debugCollisions: false,
+    trafficPerfMigratedV1: true,
   },
 }
 
@@ -203,7 +224,16 @@ export function loadSavedGraphics(): GraphicsSettings {
       const base = raw.preset && raw.preset !== 'Custom' && GRAPHICS_PRESETS[raw.preset]
         ? GRAPHICS_PRESETS[raw.preset]
         : GRAPHICS_PRESETS[detectGpuInfo().recommended]
-      return { ...base, ...raw }
+      const merged: GraphicsSettings = { ...base, ...raw }
+      // One-time safe migration: lower old unthrottled 28-60 vehicle defaults to smooth 8 without resetting other settings
+      if (!merged.trafficPerfMigratedV1) {
+        merged.trafficDensity = 8
+        merged.pedestrianDensity = Math.min(20, merged.pedestrianDensity || 16)
+        merged.showPerfOverlay = true
+        merged.trafficPerfMigratedV1 = true
+        saveGraphics(merged)
+      }
+      return merged
     }
   } catch {
     /* ignore */

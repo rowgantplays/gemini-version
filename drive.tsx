@@ -83,7 +83,7 @@ import {
   type RecoveryReason,
 } from './src/modules/vehicleRecovery'
 import { WaterSplashFX, type SplashState } from './WaterSplashFX'
-import { VehicleDamageOverlay, TyreSkidMarks, type SkidEmitterState } from './src/components/VehicleDamageFX'
+import { VehicleDamageOverlay, TyreSkidMarks, CrashSparksAndDebris, type SkidEmitterState } from './src/components/VehicleDamageFX'
 import { VehicleLiveryOverlay } from './src/components/VehicleLiveryOverlay'
 import type { VehicleLivery } from './src/modules/liveries'
 import { createCleanDamageZones, type VehicleDamageZones } from './src/modules/contracts'
@@ -95,7 +95,7 @@ import {
   type CollisionRealism,
   type VehiclePhysicsBody,
 } from './src/modules/collisionPhysics'
-import { queueAiImpact, recordDebugContact, trafficBus } from './src/modules/trafficBus'
+import { queueAiImpact, queueCrashSpark, recordDebugContact, trafficBus } from './src/modules/trafficBus'
 
 const _camTarget = new Vector3()
 const _lookTarget = new Vector3()
@@ -772,6 +772,11 @@ export function Drive({
     smoothLookY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) + vehicleDef.fppHeight - 0.14 : vehicleDef.fppHeight - 0.14,
     yawRate: 0,
     kickSteer: 0,
+    latVx: 0,
+    latVz: 0,
+    controlLossTimer: 0,
+    controlLossBias: 0,
+    crashShake: 0,
     fuel: 100,
     damage: vehicleState.damage ?? 0,
     time: 0,
@@ -960,6 +965,11 @@ export function Drive({
             onExpense?.(cost)
             onRepairExpense?.(cost)
             g.damage = 0
+            g.latVx = 0
+            g.latVz = 0
+            g.controlLossTimer = 0
+            g.controlLossBias = 0
+            g.crashShake = 0
             damageZonesRef.current = createCleanDamageZones(0)
             onDamageChange?.(0)
             g.message = 'Repaired'
@@ -995,6 +1005,11 @@ export function Drive({
         g.suspY = 0
         g.suspVel = 0
         g.kickSteer = 0
+        g.latVx = 0
+        g.latVz = 0
+        g.controlLossTimer = 0
+        g.controlLossBias = 0
+        g.crashShake = 0
         g.outskirtsReported = false
         g.smoothEyeY = spot.y + camRigRef.current.fppHeight
         g.smoothLookY = spot.y + camRigRef.current.fppHeight - 0.14
@@ -1216,12 +1231,29 @@ export function Drive({
       g.v = isBrokenDown ? g.v * Math.exp(-2.8 * dt) : Math.max(-6.5, Math.min(stats.top * engineHealthFactor, g.v))
       const accel = (g.v - prevV) / dt
 
-      // Steering with speed-dependent handling & automatic self-centering return
+      const crashWeightMult =
+        vehicleDef.category === 'bike'
+          ? 1.45
+          : vehicleDef.category === 'auto'
+            ? 1.18
+            : vehicleDef.category === 'bus'
+              ? 0.35
+              : 0.82
+
+      // Steering with speed-dependent handling, automatic self-centering return & damped crash wobble
       const targetSteer =
         steerWheel && steerWheel.current !== null ? steerWheel.current : Number(k.has('KeyA')) - Number(k.has('KeyD'))
       const autoCenterRate = 6.5 + Math.min(5.5, Math.abs(g.v) * 0.32)
       const steerRate = targetSteer === 0 ? autoCenterRate : 7.8
       steer.current += (targetSteer - steer.current) * Math.min(1, steerRate * dt)
+
+      let wobbleSteer = 0
+      if (g.controlLossTimer > 0) {
+        g.controlLossTimer = Math.max(0, g.controlLossTimer - dt)
+        const lossFade = Math.min(1, g.controlLossTimer / 0.8)
+        wobbleSteer = g.controlLossBias * Math.sin(g.time * 18) * 0.48 * lossFade * Math.min(1.25, crashWeightMult)
+        g.controlLossBias *= Math.exp(-3.4 * dt)
+      }
 
       // Realistic turning radius scaled cleanly with speed, grip & skid loss of control
       const speedRatio = Math.min(1, Math.abs(g.v) / 28)
@@ -1229,9 +1261,10 @@ export function Drive({
       const skidSlip = handbrakePressed && Math.abs(g.v) > 5 ? 1.32 : 1.0
       const turnFactor = Math.max(-1, Math.min(1, g.v / (vehicleDef.category === 'bus' ? 7.2 : 4.6)))
       const prevYaw = g.yaw
-      g.yaw += steer.current * stats.turn * highSpeedDamp * skidSlip * (0.72 + 0.28 * grip) * turnFactor * dt
+      g.yaw += (steer.current + wobbleSteer) * stats.turn * highSpeedDamp * skidSlip * (0.72 + 0.28 * grip) * turnFactor * dt
       // Decay residual impact yaw spin-out smoothly via tyre friction
       if (Math.abs(g.yawRate) > 0.01 && Math.abs(g.yawRate) > Math.abs(g.yaw - prevYaw) / dt + 0.35) {
+        g.yawRate = Math.max(-3.2, Math.min(3.2, g.yawRate))
         g.yaw += g.yawRate * dt * 0.45
         g.yawRate *= Math.max(0, 1 - (2.8 + grip * 2.1) * dt)
       } else {
@@ -1242,13 +1275,42 @@ export function Drive({
       const prevZ = g.z
       const fx = Math.sin(g.yaw)
       const fz = Math.cos(g.yaw)
-      const x = g.x + fx * g.v * dt
-      const z = g.z + fz * g.v * dt
+      // Decay damped lateral crash recoil via tyre friction
+      if (Math.abs(g.latVx) > 0.005 || Math.abs(g.latVz) > 0.005) {
+        const latDecay = Math.exp(-(4.8 + grip * 2.5) * dt)
+        g.latVx *= latDecay
+        g.latVz *= latDecay
+        if (Math.hypot(g.latVx, g.latVz) < 0.02) {
+          g.latVx = 0
+          g.latVz = 0
+        }
+      }
+      const x = g.x + (fx * g.v + g.latVx) * dt
+      const z = g.z + (fz * g.v + g.latVz) * dt
       const nose = Math.sign(g.v) * (vehicleDef.length * 0.52)
 
       if (blocked(x + fx * nose, z + fz * nose, built, owned)) {
         const impactSpd = Math.abs(g.v)
+        const wallSev = Math.min(1, impactSpd / 18)
         const wallDmg = Math.max(0, (impactSpd - 1.2) * (vehicleDef.category === 'bus' ? 0.72 : 1.15) * accidentDamage)
+        if (impactSpd >= 1.2) {
+          soundEngine.playCrash(vehicleDef.engineKind, wallSev, 'wall', 0)
+          const dirSign = Math.sign(g.v || 1)
+          queueCrashSpark(
+            x + fx * nose,
+            g.y + 0.55,
+            z + fz * nose,
+            -fx * dirSign,
+            -fz * dirSign,
+            Math.min(1, impactSpd / 16),
+          )
+          g.crashShake = Math.max(g.crashShake, Math.min(1, impactSpd / 16) * 0.55 * Math.min(1.25, crashWeightMult))
+          if (impactSpd >= 6.5) {
+            const dur = Math.min(1.05, 0.28 + (impactSpd - 6.5) * 0.06 * crashWeightMult)
+            g.controlLossTimer = Math.max(g.controlLossTimer, dur)
+            g.controlLossBias = (Math.random() < 0.5 ? -1 : 1) * Math.min(1, wallSev * 1.15)
+          }
+        }
         if (wallDmg > 0.2) {
           const zHit = g.v >= 0 ? 'front' : 'rear'
           damageZonesRef.current = applyZoneDamage(damageZonesRef.current, zHit, wallDmg)
@@ -1263,9 +1325,12 @@ export function Drive({
             isSerious: wallDmg >= 6,
             brokenDown: damageZonesRef.current.brokenDown,
           })
-          suspRef.current.pitchVel += (g.v >= 0 ? 1 : -1) * Math.min(2.2, impactSpd * 0.22)
+          suspRef.current.pitchVel += (g.v >= 0 ? 1 : -1) * Math.min(3.0, impactSpd * 0.24 * crashWeightMult)
         }
-        g.v *= -0.18
+        const wallRecoil = vehicleDef.category === 'bike' ? 0.22 : vehicleDef.category === 'bus' ? 0.1 : 0.16
+        g.v *= -wallRecoil
+        g.latVx *= 0.25
+        g.latVz *= 0.25
         g.message = damageZonesRef.current.brokenDown ? 'Engine Breakdown! Call Tow / Repair' : 'Impact! Stop and tap Repair'
       } else {
         // Player-controlled vehicles receive no automatic red-light fines or penalties.
@@ -1283,15 +1348,15 @@ export function Drive({
         }
       }
 
-      // === Exact OBB + Continuous Collision Detection (CCD) vs ALL Nearby AI Vehicles ===
+      // === Exact OBB + Continuous Collision Detection (CCD) vs ALL Nearby AI & Parked Vehicles ===
       const pBody: VehiclePhysicsBody = trafficBus.playerBody ?? {
         id: trafficBus.playerVehicleId,
         x: g.x,
         y: g.y,
         z: g.z,
         yaw: g.yaw,
-        vx: fx * g.v,
-        vz: fz * g.v,
+        vx: fx * g.v + g.latVx,
+        vz: fz * g.v + g.latVz,
         yawRate: g.yawRate,
         halfLength: vehicleDef.length * 0.5,
         halfWidth: vehicleDef.width * 0.5,
@@ -1304,8 +1369,8 @@ export function Drive({
       pBody.y = g.y
       pBody.z = g.z
       pBody.yaw = g.yaw
-      pBody.vx = fx * g.v
-      pBody.vz = fz * g.v
+      pBody.vx = fx * g.v + g.latVx
+      pBody.vz = fz * g.v + g.latVz
       pBody.yawRate = g.yawRate
       pBody.halfLength = vehicleDef.length * 0.5
       pBody.halfWidth = vehicleDef.width * 0.5
@@ -1329,14 +1394,39 @@ export function Drive({
         const preAz = ai.z
         const res = resolveVehicleCollision(pBody, ai, sweep.manifold, sweep.toi, collisionRealism, accidentDamage)
 
-        // Apply post-impact position & velocity back to player smoothly (zero teleportation!)
-        g.x = pBody.x
-        g.z = pBody.z
-        const newLongV = pBody.vx * Math.sin(g.yaw) + pBody.vz * Math.cos(g.yaw)
-        g.v = Math.max(-8, Math.min(stats.top, newLongV))
-        g.yawRate = pBody.yawRate
+        // Apply post-impact position & longitudinal + lateral recoil velocity back to player smoothly (zero teleportation!)
+        if (!blocked(pBody.x, pBody.z, built, owned)) {
+          g.x = pBody.x
+          g.z = pBody.z
+        }
+        const curSin = Math.sin(g.yaw)
+        const curCos = Math.cos(g.yaw)
+        const newLongV = pBody.vx * curSin + pBody.vz * curCos
+        const newLatVx = pBody.vx - newLongV * curSin
+        const newLatVz = pBody.vz - newLongV * curCos
+        if (Number.isFinite(newLongV)) {
+          g.v = Math.max(-8, Math.min(stats.top, newLongV))
+        }
+        if (Number.isFinite(newLatVx) && Number.isFinite(newLatVz)) {
+          const blendLat = Math.min(1.25, Math.max(0.65, crashWeightMult))
+          const nextLatX = g.latVx * 0.25 + newLatVx * blendLat
+          const nextLatZ = g.latVz * 0.25 + newLatVz * blendLat
+          const latMag = Math.hypot(nextLatX, nextLatZ)
+          const maxLat = 7.5
+          if (latMag > maxLat) {
+            const sClamp = maxLat / latMag
+            g.latVx = nextLatX * sClamp
+            g.latVz = nextLatZ * sClamp
+          } else {
+            g.latVx = nextLatX
+            g.latVz = nextLatZ
+          }
+        }
+        if (Number.isFinite(pBody.yawRate)) {
+          g.yawRate = Math.max(-3.2, Math.min(3.2, pBody.yawRate * Math.min(1.25, 0.7 + crashWeightMult * 0.3)))
+        }
 
-        // Queue accurate impulse reaction onto AI traffic agent
+        // Queue accurate impulse reaction onto AI traffic or parked vehicle agent
         queueAiImpact({
           id: ai.id,
           dvx: ai.vx - preVx,
@@ -1349,7 +1439,7 @@ export function Drive({
 
         // Cooldown gate prevents spam-counting a single scrape across consecutive frames
         const lastT = impactCooldownRef.current.get(ai.id) ?? -99
-        if (c.elapsedTime - lastT > 0.45 && res.impactSpeed > 0.9) {
+        if (c.elapsedTime - lastT > 0.38 && res.impactSpeed > 0.85) {
           if (impactCooldownRef.current.size > 64) {
             for (const [keyId, tStamp] of impactCooldownRef.current) {
               if (c.elapsedTime - tStamp > 10) impactCooldownRef.current.delete(keyId)
@@ -1360,17 +1450,37 @@ export function Drive({
           g.damage = Math.min(100, damageZonesRef.current.overall)
           onDamageChange?.(Math.round(g.damage))
 
-          // Natural chassis suspension pitch/roll impact kick!
-          suspRef.current.pitchVel += (res.zoneA === 'front' ? 1 : res.zoneA === 'rear' ? -1 : 0) * Math.min(2.8, res.impactSpeed * 0.28)
-          suspRef.current.rollVel += (res.zoneA === 'left' ? -1 : res.zoneA === 'right' ? 1 : 0) * Math.min(2.8, res.impactSpeed * 0.26)
-          soundEngine.playHorn('auto', 0, 0)
+          const sev = Math.max(res.severityA, res.severityB, Math.min(1, res.impactSpeed / 20))
+          const rx = curCos
+          const rz = -curSin
+          const pan = Math.max(-0.85, Math.min(0.85, ((res.contactX - g.x) * rx + (res.contactZ - g.z) * rz) * 0.45))
+
+          // Natural weight-scaled chassis suspension pitch/roll impact kick!
+          suspRef.current.pitchVel +=
+            (res.zoneA === 'front' ? 1 : res.zoneA === 'rear' ? -1 : 0) * Math.min(3.4, res.impactSpeed * 0.28 * crashWeightMult)
+          suspRef.current.rollVel +=
+            (res.zoneA === 'left' ? -1 : res.zoneA === 'right' ? 1 : 0) * Math.min(3.4, res.impactSpeed * 0.28 * crashWeightMult)
+
+          // Realistic layered crash SFX (replaces old horn sound) + pooled metallic sparks & debris
+          soundEngine.playCrash(vehicleDef.engineKind, sev, res.impactSpeed < 2.2 ? 'scrape' : 'vehicle', pan)
+          queueCrashSpark(res.contactX, g.y + 0.55, res.contactZ, res.normalX, res.normalZ, sev)
+
+          // Damped camera shake punch & temporary steering wobble on strong impacts
+          g.crashShake = Math.max(g.crashShake, Math.min(1, sev * 0.72 * Math.min(1.25, crashWeightMult)))
+          const isSerious = res.impactSpeed >= 5.5 || res.damageA >= 5
+          if (isSerious) {
+            const dur = Math.min(1.15, 0.32 + Math.max(0, res.impactSpeed - 5.5) * 0.065 * crashWeightMult)
+            g.controlLossTimer = Math.max(g.controlLossTimer, dur)
+            const sideSign = res.zoneA === 'left' ? 1 : res.zoneA === 'right' ? -1 : Math.random() < 0.5 ? -1 : 1
+            g.controlLossBias = sideSign * Math.min(1, sev * 1.1)
+          }
+
           recordDebugContact(res.contactX, g.y, res.contactZ, res.normalX, res.normalZ, res.impactForceN, c.elapsedTime)
           world.disturbance = { kind: 'horn', x: g.x, z: g.z, until: clock.t + 3.2 }
           trafficBus.recentAccidentAt = c.elapsedTime
           trafficBus.recentAccidentPos = [res.contactX, res.contactZ]
           trafficBus.recentAccidentSeverity = Math.max(res.severityA, res.severityB)
 
-          const isSerious = res.impactSpeed >= 6 || res.damageA >= 6
           onCollisionEvent?.({
             severity: Math.max(res.severityA, res.severityB),
             damageReceived: res.damageA,
@@ -1383,9 +1493,11 @@ export function Drive({
 
           g.message = damageZonesRef.current.brokenDown
             ? 'Engine Breakdown! Call Emergency Tow / Repair'
-            : isSerious
-              ? `Collision (${res.zoneA.toUpperCase()}) · ${Math.round(res.impactSpeed * 3.6)} km/h!`
-              : `Minor bump (${res.zoneA})`
+            : ai.isParked
+              ? `Hit parked vehicle (${res.zoneA.toUpperCase()})`
+              : isSerious
+                ? `Collision (${res.zoneA.toUpperCase()}) · ${Math.round(res.impactSpeed * 3.6)} km/h!`
+                : `Minor bump (${res.zoneA})`
         }
       }
 
@@ -1908,7 +2020,8 @@ export function Drive({
           break
         }
       }
-      extModel.rig.setWheelState(frontSteerAngle, spins[0] ?? 0)
+      const extSlip = handbrakePressed ? 0.18 : brakePressed ? 0.88 : 1.0
+      extModel.rig.advanceWheels(g.v * extSlip, frontSteerAngle, dt)
     }
     for (let i = 0; i < activeRig.wheels.length; i++) {
       const wg = wheelGroupsRef.current[i]
@@ -2133,9 +2246,17 @@ export function Drive({
       }
     }
 
-    // Subtle damped road-surface feedback scaled by user's FPP Shake slider (zero violent sine wobble!)
+    // Subtle damped road-surface feedback + transient crash punch scaled by user's Shake slider
     const speedFrac = Math.min(1, Math.abs(g.v) / 14)
     const shakeScale = Math.max(0, Math.min(1, cameraShake))
+    if (dt > 0 && g.crashShake > 0.002) {
+      g.crashShake *= Math.exp(-8.5 * dt)
+    } else if (g.crashShake <= 0.002) {
+      g.crashShake = 0
+    }
+    const crashAmp = g.crashShake * 0.22 * shakeScale
+    const crashJitterX = crashAmp > 0 ? Math.sin(c.elapsedTime * 58) * crashAmp : 0
+    const crashJitterY = crashAmp > 0 ? Math.cos(c.elapsedTime * 71) * crashAmp * 0.72 : 0
     const rawBump =
       (susp.speedBreakerImpulse * 0.016 + susp.potholeImpulse * 0.022 + susp.avgRoughness * 0.008) *
       speedFrac *
@@ -2153,14 +2274,14 @@ export function Drive({
     const rawTppX = g.x - Math.sin(totalYaw) * horizDist
     const rawTppZ = g.z - Math.cos(totalYaw) * horizDist
     const terrainAtCam = getKarnatakaSurfaceY(rawTppX, rawTppZ)
-    const tppX = rawTppX
-    const tppY = Math.max(terrainAtCam + 0.9, g.y + vertHeight - Math.sin(g.slopePitch) * 1.8 + subtleBumpY * 0.5)
+    const tppX = rawTppX + crashJitterX
+    const tppY = Math.max(terrainAtCam + 0.9, g.y + vertHeight - Math.sin(g.slopePitch) * 1.8 + subtleBumpY * 0.5 + crashJitterY)
     const tppZ = rawTppZ
 
     // Ultra-stable FPP driver-eye height: human-neck low-pass absorbs 90%+ of sudden suspension spikes, horizon locked level!
-    const targetEyeY = g.y + activeCam.fppHeight + susp.heave * (0.12 * shakeScale) + subtleBumpY * 0.35
+    const targetEyeY = g.y + activeCam.fppHeight + susp.heave * (0.12 * shakeScale) + subtleBumpY * 0.35 + crashJitterY * 0.45
     g.smoothEyeY += (targetEyeY - g.smoothEyeY) * (dt > 0 ? Math.min(1, dt * 7.2) : 1)
-    const fppX = g.x + fx * activeCam.fppOffsetZ
+    const fppX = g.x + fx * activeCam.fppOffsetZ + crashJitterX * 0.45
     const fppY = g.smoothEyeY
     const fppZ = g.z + fz * activeCam.fppOffsetZ
 
@@ -2613,6 +2734,8 @@ export function Drive({
       <WaterSplashFX stateRef={splashRef} />
       {/* Persistent Asphalt Tyre Skid Marks */}
       <TyreSkidMarks emitterRef={skidRef} />
+      {/* Pooled Crash Sparks & Tumbling Debris FX */}
+      <CrashSparksAndDebris />
 
       {/* Full Interactive 3D First-Person Driver-Seat Cockpit + Quality-Scaled Reflected Mirrors */}
       <FppCockpit

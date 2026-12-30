@@ -182,28 +182,27 @@ export function VehicleModelManagerModal({
         label: preset?.suggestedModelName ?? vehicleDef.name,
         fileName: file.name,
         fileSizeBytes: buffer.byteLength,
-        // Keep existing alignment tweaks if re-importing an updated GLB for the same slot
-        targetLengthM: config?.targetLengthM ?? preset?.defaultLengthM ?? vehicleDef.length,
-        scaleMultiplier: config?.scaleMultiplier ?? 1.0,
-        yawOffsetDeg: config?.yawOffsetDeg ?? 0,
-        offsetX: config?.offsetX ?? 0,
-        offsetY: config?.offsetY ?? 0,
-        offsetZ: config?.offsetZ ?? 0,
+        // Trigger automatic orientation, wheel-grounding, and category-specific scale fitting on newly imported GLB
+        targetLengthM: preset?.defaultLengthM ?? vehicleDef.length,
+        scaleMultiplier: 1.0,
+        yawOffsetDeg: 0,
+        offsetX: 0,
+        offsetY: 0,
+        offsetZ: 0,
+        autoAligned: false,
         hideBuiltInLights: config?.hideBuiltInLights ?? false,
-        driverSeatOverride: config?.driverSeatOverride,
-        passengerSeatOverride: config?.passengerSeatOverride,
         cameraOverride: config?.cameraOverride,
       })
       setExternalModelConfig(nextCfg)
       if (buffer.byteLength > MAX_RECOMMENDED_GLB_BYTES) {
         setNotice({
           kind: 'warn',
-          text: `Imported ${file.name} (${(buffer.byteLength / (1024 * 1024)).toFixed(1)} MB). Large GLBs may reduce Android FPS — consider compressing under 25 MB.`,
+          text: `Imported ${file.name} (${(buffer.byteLength / (1024 * 1024)).toFixed(1)} MB). Auto-fit enabled. Large GLBs may reduce Android FPS — consider compressing under 25 MB.`,
         })
       } else {
         setNotice({
           kind: 'ok',
-          text: `Imported ${file.name} (${(buffer.byteLength / 1024).toFixed(0)} KB). Saved offline.`,
+          text: `Imported ${file.name} (${(buffer.byteLength / 1024).toFixed(0)} KB). Auto-fit orientation & ground alignment enabled.`,
         })
       }
     } catch (err) {
@@ -224,19 +223,28 @@ export function VehicleModelManagerModal({
     }
     const nextCfg = createDefaultExternalConfig(vehicleDef, 'url', check.url, {
       label: preset?.suggestedModelName ?? vehicleDef.name,
-      targetLengthM: config?.targetLengthM ?? preset?.defaultLengthM ?? vehicleDef.length,
-      scaleMultiplier: config?.scaleMultiplier ?? 1.0,
-      yawOffsetDeg: config?.yawOffsetDeg ?? 0,
-      offsetX: config?.offsetX ?? 0,
-      offsetY: config?.offsetY ?? 0,
-      offsetZ: config?.offsetZ ?? 0,
+      targetLengthM: preset?.defaultLengthM ?? vehicleDef.length,
+      scaleMultiplier: 1.0,
+      yawOffsetDeg: 0,
+      offsetX: 0,
+      offsetY: 0,
+      offsetZ: 0,
+      autoAligned: false,
       hideBuiltInLights: config?.hideBuiltInLights ?? false,
-      driverSeatOverride: config?.driverSeatOverride,
-      passengerSeatOverride: config?.passengerSeatOverride,
       cameraOverride: config?.cameraOverride,
     })
     setExternalModelConfig(nextCfg)
-    setNotice({ kind: 'ok', text: `Assigned ${check.url}. Loading model…` })
+    setNotice({ kind: 'ok', text: `Assigned ${check.url}. Loading and auto-fitting model…` })
+  }
+
+  const handleAutoFit = () => {
+    if (!config || !extPreview.rig) return
+    const fitted = extPreview.rig.autoFitConfig(config)
+    setExternalModelConfig(fitted)
+    setNotice({
+      kind: 'ok',
+      text: `Auto-fitted ${vehicleDef.name}: yaw ${fitted.yawOffsetDeg}° (${extPreview.rig.detectedYawReason}), grounded by ${extPreview.rig.stats.groundSource}, length ${fitted.targetLengthM.toFixed(2)}m.`,
+    })
   }
 
   const handleResetToBuiltIn = async () => {
@@ -568,30 +576,52 @@ export function VehicleModelManagerModal({
                     </label>
                   </div>
 
-                  {/* Quick Rotation Buttons */}
-                  <div className="space-y-1 sm:col-span-2">
+                  {/* Quick Rotation & Auto-Fit Controls */}
+                  <div className="space-y-1.5 sm:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-emerald-100/85">Facing Direction (Yaw)</span>
-                      <div className="flex gap-1">
+                      <span className="text-[11px] text-emerald-100/85">
+                        Facing Direction (Yaw)
+                        {extPreview.rig && (
+                          <span className="ml-1.5 text-[10px] text-amber-300/90">
+                            · Auto: {extPreview.rig.detectedYawDeg}°
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {extPreview.rig && (
+                          <button
+                            type="button"
+                            onClick={handleAutoFit}
+                            className="rounded bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-black hover:bg-emerald-400"
+                          >
+                            Auto-Fit Orientation & Scale
+                          </button>
+                        )}
                         {[
                           { label: '0° (+Z)', deg: 0 },
                           { label: '90°', deg: 90 },
                           { label: '180° (-Z)', deg: 180 },
                           { label: '-90°', deg: -90 },
-                        ].map((b) => (
-                          <button
-                            key={b.deg}
-                            type="button"
-                            onClick={() => updateCfg({ yawOffsetDeg: b.deg })}
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                              Math.abs(config.yawOffsetDeg - b.deg) < 0.5
-                                ? 'bg-amber-400 text-black'
-                                : 'bg-white/10 text-white hover:bg-white/20'
-                            }`}
-                          >
-                            {b.label}
-                          </button>
-                        ))}
+                        ].map((b) => {
+                          const shownYaw =
+                            config.autoAligned === false && extPreview.rig
+                              ? extPreview.rig.detectedYawDeg
+                              : config.yawOffsetDeg
+                          return (
+                            <button
+                              key={b.deg}
+                              type="button"
+                              onClick={() => updateCfg({ yawOffsetDeg: b.deg, autoAligned: true })}
+                              className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                                Math.abs(shownYaw - b.deg) < 0.5
+                                  ? 'bg-amber-400 text-black'
+                                  : 'bg-white/10 text-white hover:bg-white/20'
+                              }`}
+                            >
+                              {b.label}
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                     <input
@@ -599,8 +629,12 @@ export function VehicleModelManagerModal({
                       min={-180}
                       max={180}
                       step={1}
-                      value={config.yawOffsetDeg}
-                      onChange={(e) => updateCfg({ yawOffsetDeg: Number(e.target.value) })}
+                      value={
+                        config.autoAligned === false && extPreview.rig
+                          ? extPreview.rig.detectedYawDeg
+                          : config.yawOffsetDeg
+                      }
+                      onChange={(e) => updateCfg({ yawOffsetDeg: Number(e.target.value), autoAligned: true })}
                       className="h-1.5 w-full accent-amber-400"
                     />
                   </div>
@@ -676,10 +710,20 @@ export function VehicleModelManagerModal({
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-emerald-200/70">Size / Dims</div>
+                      <div className="text-[10px] text-emerald-200/70">Size / Dims (W×H×L)</div>
                       <div className="font-mono font-bold text-white">
-                        {extPreview.rig.stats.sizeKB} KB · {extPreview.rig.stats.dimensionsM[2]}m
+                        {extPreview.rig.stats.dimensionsM[0]}×{extPreview.rig.stats.dimensionsM[1]}×{extPreview.rig.stats.dimensionsM[2]}m
                       </div>
+                    </div>
+                    <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-1.5 text-[10px] text-emerald-100/80">
+                      <span>
+                        Profile: <b className="text-amber-300 uppercase">{extPreview.rig.stats.fitArchetype}</b> · Auto Yaw:{' '}
+                        <b className="text-white">{extPreview.rig.detectedYawDeg}°</b> ({extPreview.rig.detectedYawReason})
+                      </span>
+                      <span>
+                        Ground: <b className="text-emerald-300 uppercase">{extPreview.rig.stats.groundSource}</b> · Repaired:{' '}
+                        <b className="text-white">{extPreview.rig.stats.materialsFixed}</b> mat/mesh
+                      </span>
                     </div>
                   </div>
                 )}
@@ -793,6 +837,27 @@ export function VehicleModelManagerModal({
                   </button>
                   {showSeats && (
                     <div className="grid grid-cols-1 gap-3 border-t border-white/10 p-3 sm:grid-cols-2">
+                      {extPreview.rig && (
+                        <div className="sm:col-span-2 flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-emerald-100/75">
+                            Snap driver & passenger anchors to fitted {vehicleDef.name} dimensions.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!extPreview.rig) return
+                              updateCfg({
+                                driverSeatOverride: extPreview.rig.suggestedDriverSeat,
+                                passengerSeatOverride: extPreview.rig.suggestedPassengerSeat,
+                              })
+                              setNotice({ kind: 'ok', text: `Auto-fitted driver & passenger seats for ${vehicleDef.name}.` })
+                            }}
+                            className="shrink-0 rounded bg-emerald-600 px-2 py-1 text-[10px] font-bold hover:bg-emerald-500"
+                          >
+                            Auto-Fit Seats
+                          </button>
+                        </div>
+                      )}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200">
                           <span>Driver Seat</span>

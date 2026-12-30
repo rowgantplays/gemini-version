@@ -42,6 +42,13 @@ import {
 } from '../modules/bengaluruOsm'
 import { evaluateOsmSignal, type OsmRoadGraph } from '../modules/bengaluruRoadGraph'
 import { osmWorld } from '../modules/osmWorldState'
+import {
+  buildBengaluruSidewalkTexture,
+  isMobileEnv,
+  loadEnvAssetPack,
+  type LoadedEnvAssetPack,
+  type NormalizedAssetMesh,
+} from '../modules/envAssetLibrary'
 import type { Time } from '../../world'
 
 // Pre-allocated scratch helpers (zero GC inside useFrame)
@@ -210,12 +217,17 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
 
   const curbPos: number[] = []
   const curbNrm: number[] = []
+  const curbUv: number[] = []
 
   const stripePos: number[] = []
   const yellowPos: number[] = []
 
   const pillarTransforms: Array<{ x: number; z: number; h: number }> = []
   const lampTransforms: Array<{ x: number; z: number; rot: number }> = []
+  const signTransforms: Array<{ x: number; z: number; rot: number }> = []
+  const planterTransforms: Array<{ x: number; z: number; rot: number }> = []
+  const barrierTransforms: Array<{ x: number; z: number; rot: number }> = []
+  const coneTransforms: Array<{ x: number; z: number }> = []
 
   const pushQuad = (
     pos: number[],
@@ -279,19 +291,21 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
       const cyOff = seg.road.b === 1 ? 0.65 : SIDEWALK_TOP_Y - ROAD_SURFACE_Y
       // Left curb/parapet
       pushQuad(
-        curbPos, curbNrm, null,
+        curbPos, curbNrm, curbUv,
         seg.ax - rx * (hw + cw), y0 + cyOff, seg.az - rz * (hw + cw),
         seg.ax - rx * hw, y0 + cyOff, seg.az - rz * hw,
         seg.bx - rx * (hw + cw), y1 + cyOff, seg.bz - rz * (hw + cw),
         seg.bx - rx * hw, y1 + cyOff, seg.bz - rz * hw,
+        len, cw * 2,
       )
       // Right curb/parapet
       pushQuad(
-        curbPos, curbNrm, null,
+        curbPos, curbNrm, curbUv,
         seg.ax + rx * hw, y0 + cyOff, seg.az + rz * hw,
         seg.ax + rx * (hw + cw), y0 + cyOff, seg.az + rz * (hw + cw),
         seg.bx + rx * hw, y1 + cyOff, seg.bz + rz * hw,
         seg.bx + rx * (hw + cw), y1 + cyOff, seg.bz + rz * (hw + cw),
+        len, cw * 2,
       )
 
       // Concrete bridge deck underside & pillars
@@ -304,6 +318,22 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
         }
       }
 
+      // Helper: keep roadside props strictly off crossing roads at junctions
+      const isClearOfOtherRoads = (px: number, pz: number, ownSeg: OsmRoadSegRef, extraPad = 0.7): boolean => {
+        for (let oi = 0; oi < segs.length; oi++) {
+          const other = segs[oi]
+          if (other === ownSeg) continue
+          const vx = other.bx - other.ax
+          const vz = other.bz - other.az
+          const l2 = vx * vx + vz * vz
+          if (l2 < 0.01) continue
+          const tt = Math.max(0, Math.min(1, ((px - other.ax) * vx + (pz - other.az) * vz) / l2))
+          const d = Math.hypot(px - (other.ax + vx * tt), pz - (other.az + vz * tt))
+          if (d < other.road.w * 0.5 + extraPad) return false
+        }
+        return true
+      }
+
       // Streetlights along major corridors
       if (seg.road.b === 0 && (cls === 'primary' || cls === 'secondary' || cls === 'trunk') && len >= 18) {
         const steps = Math.max(1, Math.floor(len / 34))
@@ -311,7 +341,38 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
           const t = (s + 0.5) / steps
           const lx = seg.ax + dx * t - rx * (hw + 1.0)
           const lz = seg.az + dz * t - rz * (hw + 1.0)
-          lampTransforms.push({ x: lx, z: lz, rot: Math.atan2(rx, rz) })
+          if (isClearOfOtherRoads(lx, lz, seg, 0.8)) {
+            lampTransforms.push({ x: lx, z: lz, rot: Math.atan2(rx, rz) })
+          }
+        }
+      }
+
+      // Roadside CC0 props placed strictly OUTSIDE the drivable road width (hw + margin) and clear of crossing streets
+      if (seg.road.b === 0) {
+        const hSeg = hash2(seg.ax * 0.13 + seg.bx * 0.07, seg.az * 0.11 + seg.bz * 0.09)
+        if ((cls === 'trunk' || cls === 'primary') && len >= 44 && signTransforms.length < 4 && hSeg > 0.62) {
+          const sx = seg.ax + dx * 0.5 + rx * (hw + 2.4)
+          const sz = seg.az + dz * 0.5 + rz * (hw + 2.4)
+          if (isClearOfOtherRoads(sx, sz, seg, 1.0)) {
+            signTransforms.push({ x: sx, z: sz, rot: Math.atan2(ux, uz) })
+          }
+        }
+        if ((cls === 'primary' || cls === 'secondary') && len >= 28 && planterTransforms.length < 14 && hSeg > 0.45 && hSeg < 0.72) {
+          const px = seg.ax + dx * 0.35 + rx * (hw + 1.25)
+          const pz = seg.az + dz * 0.35 + rz * (hw + 1.25)
+          if (isClearOfOtherRoads(px, pz, seg, 0.9)) {
+            planterTransforms.push({ x: px, z: pz, rot: Math.atan2(ux, uz) })
+          }
+        }
+        if ((cls === 'secondary' || cls === 'tertiary') && len >= 22 && barrierTransforms.length < 6 && hSeg > 0.91) {
+          const bx = seg.ax + dx * 0.65 - rx * (hw + 0.85)
+          const bz = seg.az + dz * 0.65 - rz * (hw + 0.85)
+          const roadYaw = Math.atan2(ux, uz)
+          if (isClearOfOtherRoads(bx, bz, seg, 0.9)) {
+            barrierTransforms.push({ x: bx, z: bz, rot: roadYaw })
+            coneTransforms.push({ x: bx + ux * 1.4, z: bz + uz * 1.4 })
+            coneTransforms.push({ x: bx - ux * 1.4, z: bz - uz * 1.4 })
+          }
         }
       }
     }
@@ -389,15 +450,19 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
 
   return {
     roadGeo: mkGeo(roadPos, roadNrm, roadUv),
-    curbGeo: mkGeo(curbPos, curbNrm, null),
+    curbGeo: mkGeo(curbPos, curbNrm, curbUv),
     stripeGeo: mkGeo(stripePos, null, null),
     yellowGeo: mkGeo(yellowPos, null, null),
     pillars: pillarTransforms,
     lamps: lampTransforms,
+    signs: signTransforms,
+    planters: planterTransforms,
+    barriers: barrierTransforms,
+    cones: coneTransforms,
   }
 }
 
-/** Builds merged ShapeGeometry for chunk polygons (parks or water). */
+/** Builds merged ShapeGeometry with world-space UVs for chunk polygons (parks or water). */
 function buildPolyBatchGeometry(
   polyIndices: number[],
   index: OsmSpatialIndex,
@@ -407,6 +472,7 @@ function buildPolyBatchGeometry(
   const source = isWater ? index.water : index.parks
   const positions: number[] = []
   const normals: number[] = []
+  const uvs: number[] = []
 
   for (let i = 0; i < polyIndices.length; i++) {
     const pb = source[polyIndices[i]]
@@ -424,13 +490,19 @@ function buildPolyBatchGeometry(
     if (idxAttr) {
       for (let j = 0; j < idxAttr.count; j++) {
         const vi = idxAttr.getX(j)
-        positions.push(pAttr.getX(vi), yLevel, -pAttr.getY(vi))
+        const wx = pAttr.getX(vi)
+        const wz = -pAttr.getY(vi)
+        positions.push(wx, yLevel, wz)
         normals.push(0, 1, 0)
+        uvs.push(wx * 0.08, wz * 0.08)
       }
     } else {
       for (let j = 0; j < pAttr.count; j++) {
-        positions.push(pAttr.getX(j), yLevel, -pAttr.getY(j))
+        const wx = pAttr.getX(j)
+        const wz = -pAttr.getY(j)
+        positions.push(wx, yLevel, wz)
         normals.push(0, 1, 0)
+        uvs.push(wx * 0.08, wz * 0.08)
       }
     }
     sg.dispose()
@@ -440,6 +512,7 @@ function buildPolyBatchGeometry(
   const out = new BufferGeometry()
   out.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
   out.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3))
+  out.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2))
   out.computeBoundingSphere()
   return out
 }
@@ -452,10 +525,59 @@ const _pillarGeo = new CylinderGeometry(0.85, 1.05, 1, 8)
 const _lampPoleGeo = new CylinderGeometry(0.08, 0.12, 6.2, 6)
 const _lampHeadGeo = new BoxGeometry(1.1, 0.16, 0.36)
 
+interface InstancedItem {
+  x: number
+  y: number
+  z: number
+  rotY: number
+  sx: number
+  sy: number
+  sz: number
+}
+
+/** Lightweight generic InstancedMesh renderer for normalized CC0 GLB assets. */
+function StaticGlbInstanced({
+  asset,
+  items,
+  receiveShadow = false,
+}: {
+  asset: NormalizedAssetMesh
+  items: InstancedItem[]
+  receiveShadow?: boolean
+}) {
+  const ref = useRef<InstancedMesh>(null)
+  useEffect(() => {
+    const m = ref.current
+    if (!m || items.length === 0) return
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      _tmpObj.position.set(it.x, it.y, it.z)
+      _tmpObj.rotation.set(0, it.rotY, 0)
+      _tmpObj.scale.set(it.sx, it.sy, it.sz)
+      _tmpObj.updateMatrix()
+      m.setMatrixAt(i, _tmpObj.matrix)
+    }
+    m.instanceMatrix.needsUpdate = true
+    m.computeBoundingSphere()
+  }, [items])
+
+  if (items.length === 0) return null
+  return (
+    <instancedMesh
+      ref={ref}
+      args={[asset.geometry, asset.material, items.length]}
+      castShadow={false}
+      receiveShadow={receiveShadow}
+    />
+  )
+}
+
 function OsmChunkMesh({
   chunk,
   index,
   isNear,
+  isMobile,
+  envPack,
   roadMat,
   curbMat,
   stripeMat,
@@ -473,6 +595,8 @@ function OsmChunkMesh({
   chunk: OsmChunkData
   index: OsmSpatialIndex
   isNear: boolean
+  isMobile: boolean
+  envPack: LoadedEnvAssetPack | null
   roadMat: MeshStandardMaterial
   curbMat: MeshStandardMaterial
   stripeMat: MeshBasicMaterial
@@ -513,10 +637,53 @@ function OsmChunkMesh({
     }
   }, [geos])
 
-  // Populate deterministic real park trees inside real OSM park polygons (only for Near chunks)
-  const treeCoords = useMemo(() => {
-    if (!isNear || chunk.parks.length === 0) return []
+  // Split OSM buildings into compact residential CC0 Kenney GLBs (near chunks) + multi-story towers
+  const { towerIndices, houseBuckets } = useMemo(() => {
+    const cc0Count = isNear && envPack ? envPack.buildings.length : 0
+    const towers: number[] = []
+    const buckets: InstancedItem[][] = cc0Count > 0 ? Array.from({ length: cc0Count }, () => []) : []
+    const bldgs = index.data.buildings
+    const list = chunk.buildings
+    for (let i = 0; i < list.length; i++) {
+      const bi = list[i]
+      const [bx, bz, bw, bd, ang, h, minH] = bldgs[bi]
+      const wallH = Math.max(3.5, h - minH)
+      const maxDim = Math.max(bw, bd)
+      const minDim = Math.max(0.1, Math.min(bw, bd))
+      const aspect = maxDim / minDim
+      // Use real CC0 Kenney residential GLBs on compact low/mid-rise footprints; keep towers for IT/commercial blocks
+      if (cc0Count > 0 && wallH <= 14.5 && maxDim <= 24 && minDim >= 5.5 && aspect <= 2.15) {
+        const vIdx = Math.abs(Math.floor(hash2(bx * 0.7, bz * 0.9) * cc0Count)) % cc0Count
+        buckets[vIdx].push({
+          x: bx,
+          y: minH,
+          z: bz,
+          rotY: -ang,
+          sx: bw,
+          sy: wallH,
+          sz: bd,
+        })
+      } else {
+        towers.push(bi)
+      }
+    }
+    return { towerIndices: towers, houseBuckets: buckets }
+  }, [chunk.buildings, index.data.buildings, isNear, envPack])
+
+  // Populate deterministic real park trees, bushes & grass inside real OSM park polygons (Near chunks only)
+  const { treeCoords, treeLargeItems, treeSmallItems, bushItems, grassItems } = useMemo(() => {
+    if (!isNear || chunk.parks.length === 0) {
+      return { treeCoords: [], treeLargeItems: [], treeSmallItems: [], bushItems: [], grassItems: [] }
+    }
     const pts: Array<{ x: number; z: number; s: number; shade: number }> = []
+    const large: InstancedItem[] = []
+    const small: InstancedItem[] = []
+    const bushes: InstancedItem[] = []
+    const grasses: InstancedItem[] = []
+    const maxTrees = isMobile ? 75 : 110
+    const maxBushes = isMobile ? 22 : 48
+    const maxGrass = isMobile ? 35 : 70
+
     for (const pi of chunk.parks) {
       const pb = index.parks[pi]
       const count = Math.min(28, Math.max(2, Math.floor(pb.area / 1200)))
@@ -526,23 +693,60 @@ function OsmChunkMesh({
         const tx = pb.minX + (pb.maxX - pb.minX) * hx
         const tz = pb.minZ + (pb.maxZ - pb.minZ) * hz
         if (!pointInPoly(tx, tz, pb.poly.pts)) continue
-        pts.push({ x: tx, z: tz, s: 0.78 + hx * 0.62, shade: 0.78 + hz * 0.42 })
-        if (pts.length >= 110) break
+        const s = 0.8 + hx * 0.65
+        const shade = 0.78 + hz * 0.42
+        pts.push({ x: tx, z: tz, s, shade })
+        if (hx > 0.42) {
+          large.push({ x: tx, y: 0.02, z: tz, rotY: hz * Math.PI * 2, sx: s, sy: s, sz: s })
+        } else {
+          small.push({ x: tx, y: 0.02, z: tz, rotY: hx * Math.PI * 2, sx: s * 1.05, sy: s * 1.05, sz: s * 1.05 })
+        }
+        if (bushes.length < maxBushes && k % 2 === 0) {
+          const bs = 0.85 + hz * 0.75
+          bushes.push({ x: tx + (hx - 0.5) * 4.2, y: 0.02, z: tz + (hz - 0.5) * 4.2, rotY: hx * 6.28, sx: bs, sy: bs, sz: bs })
+        }
+        if (grasses.length < maxGrass && k % 2 === 1) {
+          const gs = 0.9 + hx * 0.8
+          grasses.push({ x: tx + (hz - 0.5) * 5.0, y: 0.02, z: tz + (hx - 0.5) * 5.0, rotY: hz * 6.28, sx: gs, sy: gs, sz: gs })
+        }
+        if (pts.length >= maxTrees) break
       }
-      if (pts.length >= 110) break
+      if (pts.length >= maxTrees) break
     }
-    return pts
-  }, [chunk.parks, index.parks, isNear])
+    return { treeCoords: pts, treeLargeItems: large, treeSmallItems: small, bushItems: bushes, grassItems: grasses }
+  }, [chunk.parks, index.parks, isNear, isMobile])
 
-  // Populate instanced buildings & roof trims
+  // Convert street props into InstancedItem arrays when CC0 props are available
+  const propItems = useMemo(() => {
+    const lamps: InstancedItem[] = geos.lamps.map((l) => ({
+      x: l.x, y: 0, z: l.z, rotY: l.rot, sx: 1, sy: 1, sz: 1,
+    }))
+    const pillars: InstancedItem[] = geos.pillars.map((p) => ({
+      x: p.x, y: 0, z: p.z, rotY: 0, sx: 1.85, sy: Math.max(0.5, p.h - 0.05), sz: 1.85,
+    }))
+    const signs: InstancedItem[] = geos.signs.map((s) => ({
+      x: s.x, y: 0, z: s.z, rotY: s.rot, sx: 1, sy: 1, sz: 1,
+    }))
+    const planters: InstancedItem[] = geos.planters.map((p) => ({
+      x: p.x, y: 0.08, z: p.z, rotY: p.rot, sx: 1.1, sy: 1.1, sz: 1.1,
+    }))
+    const barriers: InstancedItem[] = geos.barriers.map((b) => ({
+      x: b.x, y: 0, z: b.z, rotY: b.rot, sx: 1, sy: 1, sz: 1,
+    }))
+    const cones: InstancedItem[] = geos.cones.map((c) => ({
+      x: c.x, y: 0, z: c.z, rotY: 0, sx: 1, sy: 1, sz: 1,
+    }))
+    return { lamps, pillars, signs, planters, barriers, cones }
+  }, [geos.lamps, geos.pillars, geos.signs, geos.planters, geos.barriers, geos.cones])
+
+  // Populate instanced tower buildings & roof trims (fallback for all buildings before CC0 load)
   useEffect(() => {
     const bm = bldgRef.current
     const rm = roofRef.current
-    if (!bm || !rm) return
-    const list = chunk.buildings
+    if (!bm || !rm || towerIndices.length === 0) return
     const bldgs = index.data.buildings
-    for (let i = 0; i < list.length; i++) {
-      const b = bldgs[list[i]]
+    for (let i = 0; i < towerIndices.length; i++) {
+      const b = bldgs[towerIndices[i]]
       const [bx, bz, bw, bd, ang, h, minH, colour] = b
       const wallH = Math.max(3.5, h - minH)
       _tmpObj.position.set(bx, minH + wallH * 0.5, bz)
@@ -572,10 +776,15 @@ function OsmChunkMesh({
     bm.computeBoundingSphere()
     rm.instanceMatrix.needsUpdate = true
     rm.computeBoundingSphere()
-  }, [chunk.buildings, index.data.buildings])
+  }, [towerIndices, index.data.buildings])
 
-  // Populate trees
+  const useCc0Trees = Boolean(envPack?.treeLarge && envPack?.treeSmall)
+  const useCc0Lamps = Boolean(envPack?.lightCurved)
+  const useCc0Pillars = Boolean(envPack?.bridgePillar)
+
+  // Procedural fallback trees (used only while CC0 trees load or if remote URLs fail)
   useEffect(() => {
+    if (useCc0Trees) return
     const tm = trunkRef.current
     const cm = canopyRef.current
     if (!tm || !cm || treeCoords.length === 0) return
@@ -600,10 +809,11 @@ function OsmChunkMesh({
     cm.instanceMatrix.needsUpdate = true
     if (cm.instanceColor) cm.instanceColor.needsUpdate = true
     cm.computeBoundingSphere()
-  }, [treeCoords])
+  }, [treeCoords, useCc0Trees])
 
-  // Populate bridge concrete support pillars
+  // Procedural fallback bridge support pillars
   useEffect(() => {
+    if (useCc0Pillars) return
     const pm = pillarRef.current
     if (!pm || geos.pillars.length === 0) return
     for (let i = 0; i < geos.pillars.length; i++) {
@@ -616,30 +826,37 @@ function OsmChunkMesh({
     }
     pm.instanceMatrix.needsUpdate = true
     pm.computeBoundingSphere()
-  }, [geos.pillars])
+  }, [geos.pillars, useCc0Pillars])
 
-  // Populate streetlamps
+  // Procedural fallback streetlamps (also keeps night emissive glow heads when CC0 curved poles are active)
   useEffect(() => {
     const pm = lampPoleRef.current
     const hm = lampHeadRef.current
-    if (!pm || !hm || geos.lamps.length === 0) return
+    if (!hm || geos.lamps.length === 0) return
     for (let i = 0; i < geos.lamps.length; i++) {
       const l = geos.lamps[i]
-      _tmpObj.position.set(l.x, 3.1, l.z)
+      if (pm && !useCc0Lamps) {
+        _tmpObj.position.set(l.x, 3.1, l.z)
+        _tmpObj.rotation.set(0, l.rot, 0)
+        _tmpObj.scale.set(1, 1, 1)
+        _tmpObj.updateMatrix()
+        pm.setMatrixAt(i, _tmpObj.matrix)
+      }
+      const headOff = useCc0Lamps ? 1.55 : 0.45
+      const headY = useCc0Lamps ? 6.45 : 6.2
+      _tmpObj.position.set(l.x + Math.sin(l.rot) * headOff, headY, l.z + Math.cos(l.rot) * headOff)
       _tmpObj.rotation.set(0, l.rot, 0)
-      _tmpObj.scale.set(1, 1, 1)
-      _tmpObj.updateMatrix()
-      pm.setMatrixAt(i, _tmpObj.matrix)
-
-      _tmpObj.position.set(l.x + Math.sin(l.rot) * 0.45, 6.2, l.z + Math.cos(l.rot) * 0.45)
+      _tmpObj.scale.set(useCc0Lamps ? 0.65 : 1, 1, useCc0Lamps ? 0.85 : 1)
       _tmpObj.updateMatrix()
       hm.setMatrixAt(i, _tmpObj.matrix)
     }
-    pm.instanceMatrix.needsUpdate = true
-    pm.computeBoundingSphere()
+    if (pm && !useCc0Lamps) {
+      pm.instanceMatrix.needsUpdate = true
+      pm.computeBoundingSphere()
+    }
     hm.instanceMatrix.needsUpdate = true
     hm.computeBoundingSphere()
-  }, [geos.lamps])
+  }, [geos.lamps, useCc0Lamps])
 
   return (
     <group>
@@ -650,37 +867,84 @@ function OsmChunkMesh({
       {isNear && geos.stripeGeo && <mesh geometry={geos.stripeGeo} material={stripeMat} />}
       {isNear && geos.yellowGeo && <mesh geometry={geos.yellowGeo} material={yellowMat} />}
 
-      {chunk.buildings.length > 0 && (
+      {/* Multi-story commercial / IT-park towers (plus fallback for residential before CC0 GLBs load) */}
+      {towerIndices.length > 0 && (
         <>
           <instancedMesh
+            key={'tw-' + towerIndices.length}
             ref={bldgRef}
-            args={[_bldgUnitGeo, bldgMat, chunk.buildings.length]}
+            args={[_bldgUnitGeo, bldgMat, towerIndices.length]}
             castShadow={false}
             receiveShadow={isNear}
           />
           <instancedMesh
+            key={'rf-' + towerIndices.length}
             ref={roofRef}
-            args={[_roofUnitGeo, roofMat, chunk.buildings.length]}
+            args={[_roofUnitGeo, roofMat, towerIndices.length]}
           />
         </>
       )}
 
-      {isNear && treeCoords.length > 0 && (
+      {/* Real CC0 Kenney City Kit Suburban residential buildings fitted onto real OSM footprints */}
+      {isNear && envPack && houseBuckets.map((items, vIdx) => (
+        <StaticGlbInstanced
+          key={envPack.buildings[vIdx].id + '-' + items.length}
+          asset={envPack.buildings[vIdx]}
+          items={items}
+          receiveShadow
+        />
+      ))}
+
+      {/* Real CC0 Vegetation inside real OSM parks (Kenney Trees + Quaternius Stylized Nature Bushes/Grass) */}
+      {isNear && useCc0Trees && envPack ? (
         <>
-          <instancedMesh ref={trunkRef} args={[_trunkGeo, trunkMat, treeCoords.length]} />
-          <instancedMesh ref={canopyRef} args={[_canopyGeo, canopyMat, treeCoords.length]} />
+          {envPack.treeLarge && <StaticGlbInstanced key={'tl-' + treeLargeItems.length} asset={envPack.treeLarge} items={treeLargeItems} />}
+          {envPack.treeSmall && <StaticGlbInstanced key={'ts-' + treeSmallItems.length} asset={envPack.treeSmall} items={treeSmallItems} />}
+          {envPack.bush && <StaticGlbInstanced key={'bs-' + bushItems.length} asset={envPack.bush} items={bushItems} />}
+          {envPack.grass && <StaticGlbInstanced key={'gr-' + grassItems.length} asset={envPack.grass} items={grassItems} />}
         </>
+      ) : (
+        isNear && treeCoords.length > 0 && (
+          <>
+            <instancedMesh ref={trunkRef} args={[_trunkGeo, trunkMat, treeCoords.length]} />
+            <instancedMesh ref={canopyRef} args={[_canopyGeo, canopyMat, treeCoords.length]} />
+          </>
+        )
       )}
 
+      {/* Real CC0 Flyover Bridge Support Pillars */}
       {isNear && geos.pillars.length > 0 && (
-        <instancedMesh ref={pillarRef} args={[_pillarGeo, pillarMat, geos.pillars.length]} />
+        useCc0Pillars && envPack?.bridgePillar ? (
+          <StaticGlbInstanced key={'bp-' + propItems.pillars.length} asset={envPack.bridgePillar} items={propItems.pillars} />
+        ) : (
+          <instancedMesh ref={pillarRef} args={[_pillarGeo, pillarMat, geos.pillars.length]} />
+        )
       )}
 
+      {/* Real CC0 Curved Streetlights + Night Glow Heads */}
       {isNear && geos.lamps.length > 0 && (
         <>
-          <instancedMesh ref={lampPoleRef} args={[_lampPoleGeo, lampPoleMat, geos.lamps.length]} />
+          {useCc0Lamps && envPack?.lightCurved ? (
+            <StaticGlbInstanced key={'lc-' + propItems.lamps.length} asset={envPack.lightCurved} items={propItems.lamps} />
+          ) : (
+            <instancedMesh ref={lampPoleRef} args={[_lampPoleGeo, lampPoleMat, geos.lamps.length]} />
+          )}
           <instancedMesh ref={lampHeadRef} args={[_lampHeadGeo, lampHeadMat, geos.lamps.length]} />
         </>
+      )}
+
+      {/* Real CC0 Highway Corridor Signs, Sidewalk Planters, Road-Work Barriers & Cones */}
+      {isNear && envPack?.signHighway && propItems.signs.length > 0 && (
+        <StaticGlbInstanced key={'sg-' + propItems.signs.length} asset={envPack.signHighway} items={propItems.signs} />
+      )}
+      {isNear && envPack?.planter && propItems.planters.length > 0 && (
+        <StaticGlbInstanced key={'pl-' + propItems.planters.length} asset={envPack.planter} items={propItems.planters} />
+      )}
+      {isNear && envPack?.barrier && propItems.barriers.length > 0 && (
+        <StaticGlbInstanced key={'br-' + propItems.barriers.length} asset={envPack.barrier} items={propItems.barriers} />
+      )}
+      {isNear && envPack?.cone && propItems.cones.length > 0 && (
+        <StaticGlbInstanced key={'cn-' + propItems.cones.length} asset={envPack.cone} items={propItems.cones} />
       )}
     </group>
   )
@@ -705,18 +969,29 @@ function OsmTrafficSignals({ graph }: { graph: OsmRoadGraph }) {
   const armGeo = useMemo(() => new BoxGeometry(3.8, 0.18, 0.18), [])
   const housingGeo = useMemo(() => new BoxGeometry(0.5, 1.35, 0.42), [])
   const bulbGeo = useMemo(() => new BoxGeometry(0.28, 0.28, 0.48), [])
+  const stopLineGeo = useMemo(() => new PlaneGeometry(7.2, 0.48), [])
+  const zebraGeo = useMemo(() => new PlaneGeometry(0.58, 2.6), [])
   const poleMat = useMemo(() => new MeshStandardMaterial({ color: '#334155', roughness: 0.55, metalness: 0.7 }), [])
   const houseMat = useMemo(() => new MeshStandardMaterial({ color: '#111827', roughness: 0.6 }), [])
   const redMat = useMemo(() => new MeshBasicMaterial({ color: '#ff2b2b' }), [])
   const yelMat = useMemo(() => new MeshBasicMaterial({ color: '#fbbf24' }), [])
   const grnMat = useMemo(() => new MeshBasicMaterial({ color: '#22c55e' }), [])
+  const markingMat = useMemo(() => new MeshBasicMaterial({ color: '#f8fafc', polygonOffset: true, polygonOffsetFactor: -3 }), [])
+  const sigTickRef = useRef(1)
+  const lastPhaseSigRef = useRef('')
+
+  useEffect(() => {
+    lastPhaseSigRef.current = ''
+    sigTickRef.current = 1
+  }, [nearby])
 
   useEffect(() => {
     return () => {
       poleGeo.dispose(); armGeo.dispose(); housingGeo.dispose(); bulbGeo.dispose()
-      poleMat.dispose(); houseMat.dispose(); redMat.dispose(); yelMat.dispose(); grnMat.dispose()
+      stopLineGeo.dispose(); zebraGeo.dispose()
+      poleMat.dispose(); houseMat.dispose(); redMat.dispose(); yelMat.dispose(); grnMat.dispose(); markingMat.dispose()
     }
-  }, [poleGeo, armGeo, housingGeo, bulbGeo, poleMat, houseMat, redMat, yelMat, grnMat])
+  }, [poleGeo, armGeo, housingGeo, bulbGeo, stopLineGeo, zebraGeo, poleMat, houseMat, redMat, yelMat, grnMat, markingMat])
 
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05)
@@ -729,9 +1004,22 @@ function OsmTrafficSignals({ graph }: { graph: OsmRoadGraph }) {
       }
     }
 
+    // Throttle traffic signal bulb updates to 4Hz and only upload GPU buffers when a light actually changes!
+    sigTickRef.current += dt
+    if (sigTickRef.current < 0.25) return
+    sigTickRef.current = 0
+
     const nsR = nsRedRef.current, nsY = nsYelRef.current, nsG = nsGrnRef.current
     const ewR = ewRedRef.current, ewY = ewYelRef.current, ewG = ewGrnRef.current
     if (!nsR || !nsY || !nsG || !ewR || !ewY || !ewG) return
+
+    let sigHash = ''
+    for (let i = 0; i < nearby.length; i++) {
+      const ph = evaluateOsmSignal(nearby[i], osmWorld.elapsedSec)
+      sigHash += ph.ns[0] + ph.ew[0]
+    }
+    if (sigHash === lastPhaseSigRef.current) return
+    lastPhaseSigRef.current = sigHash
 
     const hide = (m: InstancedMesh, idx: number) => {
       _mat.makeScale(0, 0, 0)
@@ -776,20 +1064,12 @@ function OsmTrafficSignals({ graph }: { graph: OsmRoadGraph }) {
           <mesh geometry={poleGeo} material={poleMat} position={[5.2, 2.7, 6.0]} />
           <mesh geometry={armGeo} material={poleMat} position={[5.2, 5.25, 4.2]} rotation={[0, Math.PI / 2, 0]} />
           <mesh geometry={housingGeo} material={houseMat} position={[5.2, 5.38, 4.2]} rotation={[0, Math.PI / 2, 0]} />
-          {/* Crisp Pedestrian Zebra Crossings & White Stop Lines on Major Approaches */}
+          {/* Crisp Pedestrian Zebra Crossings & White Stop Lines (shared geometries/material!) */}
           {s.armAngles.slice(0, 4).map((ang, ai) => (
             <group key={ai} rotation={[0, ang, 0]}>
-              {/* White stop line */}
-              <mesh position={[0, 0.1, 7.6]} rotation={[-Math.PI / 2, 0, 0]}>
-                <planeGeometry args={[7.2, 0.48]} />
-                <meshBasicMaterial color="#f1f5f9" polygonOffset polygonOffsetFactor={-3} />
-              </mesh>
-              {/* Zebra crossing stripes */}
+              <mesh geometry={stopLineGeo} material={markingMat} position={[0, 0.1, 7.6]} rotation={[-Math.PI / 2, 0, 0]} />
               {[-2.8, -1.7, -0.6, 0.6, 1.7, 2.8].map((zx) => (
-                <mesh key={zx} position={[zx, 0.105, 5.5]} rotation={[-Math.PI / 2, 0, 0]}>
-                  <planeGeometry args={[0.58, 2.6]} />
-                  <meshBasicMaterial color="#f8fafc" polygonOffset polygonOffsetFactor={-3} />
-                </mesh>
+                <mesh key={zx} geometry={zebraGeo} material={markingMat} position={[zx, 0.105, 5.5]} rotation={[-Math.PI / 2, 0, 0]} />
               ))}
             </group>
           ))}
@@ -863,25 +1143,59 @@ export function BengaluruOsmWorld({
   const camera = useThree((s) => s.camera)
   const night = time === 'Night' || time === 'Evening'
   const [streamCenter, setStreamCenter] = useState<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
+  const [envPack, setEnvPack] = useState<LoadedEnvAssetPack | null>(null)
+  const isMobile = useMemo(() => isMobileEnv(), [])
   const timerRef = useRef(0)
+
+  // Async load CC0 GitHub environment assets (buildings, vegetation, road props, ambientCG PBR textures).
+  // Instant procedural fallbacks stay active until loaded or if any external URL fails.
+  useEffect(() => {
+    let active = true
+    loadEnvAssetPack().then((pack) => {
+      if (active) setEnvPack(pack)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Shared PBR materials across all streamed chunks (minimum draw calls!)
   const facadeTex = useMemo(() => createBuildingFacadeTexture(night), [night])
-  const asphaltTex = useMemo(() => createAsphaltTileTexture(), [])
-  const sidewalkTex = useMemo(() => createSidewalkTileTexture(), [])
+  const fallbackAsphaltTex = useMemo(() => createAsphaltTileTexture(), [])
+  const fallbackSidewalkTex = useMemo(() => createSidewalkTileTexture(), [])
+  const cc0SidewalkTex = useMemo(
+    () => buildBengaluruSidewalkTexture(envPack?.textures.concreteColor ?? null),
+    [envPack],
+  )
+  const groundTex = envPack?.textures.groundColor ?? null
+
+  useEffect(() => {
+    if (groundTex) {
+      groundTex.repeat.set(160, 160)
+      groundTex.needsUpdate = true
+    }
+  }, [groundTex])
+
+  useEffect(() => () => cc0SidewalkTex?.dispose(), [cc0SidewalkTex])
+
+  const asphaltTex = envPack?.textures.asphaltColor ?? fallbackAsphaltTex
+  const asphaltRoughTex = envPack?.textures.asphaltRoughness ?? null
+  const sidewalkTex = cc0SidewalkTex ?? fallbackSidewalkTex
+  const parkGrassTex = envPack?.textures.grassColor ?? null
 
   const mats = useMemo(() => {
     const roadMat = new MeshStandardMaterial({
-      color: night ? '#525b66' : '#c6cbd1',
+      color: night ? '#6b7280' : envPack?.textures.asphaltColor ? '#a6abb0' : '#c6cbd1',
       map: asphaltTex,
-      roughness: night ? 0.58 : 0.84,
+      roughnessMap: asphaltRoughTex,
+      roughness: night ? 0.54 : asphaltRoughTex ? 0.92 : 0.84,
       metalness: 0.05,
       side: DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
     const curbMat = new MeshStandardMaterial({
-      color: night ? '#717882' : '#d6d1c6',
+      color: night ? '#7b828b' : '#ded9ce',
       map: sidewalkTex,
       roughness: 0.88,
       metalness: 0.0,
@@ -904,7 +1218,8 @@ export function BengaluruOsmWorld({
       metalness: 0.05,
     })
     const parkMat = new MeshStandardMaterial({
-      color: night ? '#1b3b24' : '#3d7042',
+      color: night ? '#3e5e46' : parkGrassTex ? '#c8d6bd' : '#3d7042',
+      map: parkGrassTex,
       roughness: 0.95,
       metalness: 0.0,
       side: DoubleSide,
@@ -922,23 +1237,23 @@ export function BengaluruOsmWorld({
     const lampHeadMat = new MeshStandardMaterial({
       color: night ? '#fff3c4' : '#cbd5e1',
       emissive: night ? '#ffbf47' : '#000000',
-      emissiveIntensity: night ? 1.8 : 0,
+      emissiveIntensity: night ? 2.1 : 0,
       roughness: 0.3,
     })
     return {
       roadMat, curbMat, stripeMat, yellowMat, bldgMat, roofMat,
       parkMat, waterMat, trunkMat, canopyMat, pillarMat, lampPoleMat, lampHeadMat,
     }
-  }, [facadeTex, asphaltTex, sidewalkTex, night])
+  }, [facadeTex, asphaltTex, asphaltRoughTex, sidewalkTex, parkGrassTex, envPack, night])
 
   useEffect(() => {
     return () => {
       facadeTex.dispose()
-      asphaltTex.dispose()
-      sidewalkTex.dispose()
+      fallbackAsphaltTex.dispose()
+      fallbackSidewalkTex.dispose()
       Object.values(mats).forEach((m) => m.dispose())
     }
-  }, [facadeTex, asphaltTex, sidewalkTex, mats])
+  }, [facadeTex, fallbackAsphaltTex, fallbackSidewalkTex, mats])
 
   // Stream chunks smoothly around player/camera every ~0.6s
   useFrame((_, raw) => {
@@ -976,7 +1291,7 @@ export function BengaluruOsmWorld({
 
   return (
     <group>
-      {/* Real-scale Bengaluru base earth plane (blends smoothly into horizon fog) */}
+      {/* Real-scale Bengaluru base earth plane textured with CC0 ambientCG Ground037 */}
       <mesh
         geometry={groundGeo}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -984,7 +1299,8 @@ export function BengaluruOsmWorld({
         receiveShadow
       >
         <meshStandardMaterial
-          color={night ? '#1c2426' : '#858074'}
+          color={night ? '#30393b' : groundTex ? '#b5b0a2' : '#858074'}
+          map={groundTex}
           roughness={0.96}
           metalness={0.0}
         />
@@ -997,6 +1313,8 @@ export function BengaluruOsmWorld({
           chunk={chunk}
           index={index}
           isNear={isNear}
+          isMobile={isMobile}
+          envPack={envPack}
           {...mats}
         />
       ))}

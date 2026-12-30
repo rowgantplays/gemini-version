@@ -42,7 +42,6 @@ import {
   type DispatchSave,
   type ShopOutlet,
 } from './jobsSystem'
-import { AuthScreen, userToProfile } from './AuthScreen'
 import { CompanyModal } from './CompanyModal'
 import {
   COMPANY_TYPES,
@@ -61,14 +60,6 @@ import {
   type FleetCatalogItem,
   type PlayerProfile,
 } from './company'
-import {
-  getActiveSession,
-  isSupabaseConfigured,
-  loadCloudSave,
-  pushCloudSave,
-  signOutAccount,
-  supabase,
-} from './supabaseClient'
 import {
   AVAILABLE_DRIVERS,
   CHAPTER_INFO,
@@ -122,6 +113,7 @@ import type { BuilderTool } from './src/components/CityBuilderPanel'
 import { GameMenuHub } from './src/components/GameMenuHub'
 import { BengaluruOsmWorld } from './src/components/BengaluruOsmWorld'
 import { OsmTrafficAndPeds } from './src/components/OsmTrafficAndPeds'
+import { TrafficDebugHud } from './src/components/TrafficDebugHud'
 import { FullMapModal } from './src/components/FullMapModal'
 import { LoadingScreen } from './src/components/LoadingScreen'
 import { NavigationHud } from './src/components/NavigationHud'
@@ -230,8 +222,12 @@ import {
   listOfflineProfiles,
   loadOfflineStats,
   recordStatsTransaction,
+  saveBackupToFile,
+  saveOfflineProfileSnapshot,
   saveOfflineStats,
   switchOfflineProfile,
+  validateOfflineBackup,
+  type OfflineBackupSummary,
   type OfflineStatsRecord,
 } from './src/modules/offlineDb'
 
@@ -527,7 +523,21 @@ export default function App() {
   useEffect(() => {
     saveVehicleLoans(vehicleLoans)
   }, [vehicleLoans])
-  const [profile, setProfile] = useState<PlayerProfile | null>(() => read<PlayerProfile | null>('blr-player-profile', null))
+  const [profile, setProfile] = useState<PlayerProfile>(() => {
+    const existing = read<PlayerProfile | null>('blr-player-profile', null)
+    if (existing && typeof existing.id === 'string' && typeof existing.displayName === 'string') {
+      return { ...existing, isGuest: true, provider: 'local_guest' }
+    }
+    return {
+      id: 'local-driver-default',
+      playerCode: 'KA-01-DRV',
+      username: 'bengaluru_driver',
+      displayName: 'Bengaluru Driver',
+      isGuest: true,
+      provider: 'local_guest',
+      registeredAt: new Date().toISOString(),
+    }
+  })
   const [companySave, setCompanySave] = useState<CompanySave>(() => {
     const saved = read<Partial<CompanySave>>('blr-company-v1', {})
     return {
@@ -536,9 +546,9 @@ export default function App() {
       transactions: Array.isArray(saved.transactions) ? saved.transactions : [],
     }
   })
-  const [syncStatus, setSyncStatus] = useState(
-    isSupabaseConfigured ? 'Ready to sync with Supabase' : 'Local save active (add .env keys for cloud sync)',
-  )
+  const [syncStatus, setSyncStatus] = useState('Auto-saved locally on this device (IndexedDB + Local Storage)')
+  const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [pendingRestore, setPendingRestore] = useState<{ jsonText: string; summary: OfflineBackupSummary } | null>(null)
   const [muted, setMuted] = useState<boolean>(() => read('blr-muted', false))
   const [controlConfig, setControlConfig] = useState<ControlConfig>(() => ({
     ...DEFAULT_CONTROL_CONFIG,
@@ -1624,56 +1634,7 @@ export default function App() {
     if (profile) write('blr-player-profile', profile)
   }, [profile])
 
-  // Apply cloud save snapshot safely when signed into Supabase
-  const applyCloudSnapshot = useCallback(async (userId: string) => {
-    const res = await loadCloudSave(userId)
-    if (res.error) {
-      setSyncStatus(`Sync error: ${res.error}`)
-      return
-    }
-    if (res.playerCode) {
-      setProfile((p) => (p ? { ...p, playerCode: res.playerCode! } : p))
-    }
-    const snap = res.payload
-    if (!snap) {
-      setSyncStatus('Connected to Supabase (new cloud save)')
-      return
-    }
-    if (typeof snap.wallet === 'number') setWallet(Math.max(0, snap.wallet))
-    if (snap.garage) setGarage(snap.garage as GarageSave)
-    if (snap.career) setCareer({ ...DEFAULT_CAREER, ...(snap.career as Partial<CareerSave>), storyToast: undefined })
-    if (snap.company) setCompanySave(snap.company as CompanySave)
-    if (snap.built) setBuilt(snap.built as Built)
-    if (typeof snap.funds === 'number') setFunds(snap.funds)
-    if (Array.isArray(snap.ownedZones)) setOwned(snap.ownedZones)
-    if (Array.isArray(snap.cleared)) setCleared(snap.cleared)
-    if (Array.isArray(snap.closed)) setClosed(snap.closed)
-    setSyncStatus(`Cloud synced · ${new Date().toLocaleTimeString()}`)
-  }, [])
-
-  // Listen for real Supabase auth state changes (Google OAuth redirect, Link Google, session refresh)
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return
-    let mounted = true
-    getActiveSession().then((session) => {
-      if (mounted && session?.user) {
-        const nextProf = userToProfile(session.user)
-        setProfile(nextProf)
-        applyCloudSnapshot(session.user.id)
-      }
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return
-      if (session?.user) {
-        setProfile(userToProfile(session.user))
-        applyCloudSnapshot(session.user.id)
-      }
-    })
-    return () => {
-      mounted = false
-      sub.subscription.unsubscribe()
-    }
-  }, [applyCloudSnapshot])
+  // Local-only mode: all saves live on this device (IndexedDB + localStorage), zero login required.
 
   // Automated company operations removed (personal career & vehicle loans only)
 
@@ -2152,31 +2113,18 @@ export default function App() {
     setCareer((c) => (c.discoveredOutskirts ? c : { ...c, discoveredOutskirts: true }))
   }, [])
 
-  // --- Cloud Sync, Login & Logout ---
+  // --- Local Save & Backup Handlers (100% Offline, Zero Login Required) ---
   const handleSyncNow = useCallback(async () => {
-    if (!profile) return
-    if (!isSupabaseConfigured || profile.provider === 'local_guest') {
-      write('blr-company-v1', companySave)
-      write('blr-player-profile', profile)
-      setSyncStatus(`Saved locally · ${new Date().toLocaleTimeString()}`)
-      return
-    }
-    setSyncStatus('Syncing to Supabase...')
-    const res = await pushCloudSave(
-      profile.id,
-      {
-        displayName: profile.displayName,
-        username: profile.username,
-        careerLevel: career.chapter,
-        reputation: career.reputation,
-        completedMissions: career.totalTrips,
-        ownedVehicles: garage.owned,
-        activeVehicleId: garage.selectedId,
-        isGuest: profile.isGuest,
-      },
-      {
+    write('blr-company-v1', companySave)
+    write('blr-player-profile', profile)
+    write('blr-wallet', wallet)
+    write('blr-garage-v2', garage)
+    write('blr-career-v1', career)
+    write('blr-controls', controlConfig)
+    if (activeOfflineProfile) {
+      await saveOfflineProfileSnapshot({
+        profileId: activeOfflineProfile.playerId,
         wallet,
-        personalBank: companySave.personalBank,
         garage,
         career: { ...career, storyToast: undefined },
         company: companySave,
@@ -2185,25 +2133,70 @@ export default function App() {
         ownedZones: owned,
         cleared,
         closed,
-        updatedAt: new Date().toISOString(),
-      },
-    )
-    setSyncStatus(res.ok ? `Cloud synced · ${new Date().toLocaleTimeString()}` : `Sync failed: ${res.error}`)
-  }, [profile, companySave, career, garage, wallet, built, funds, owned, cleared, closed])
+      })
+    }
+    setSyncStatus(`Saved locally · ${new Date().toLocaleTimeString()}`)
+  }, [profile, activeOfflineProfile, companySave, career, garage, wallet, controlConfig, built, funds, owned, cleared, closed])
+
+  const handleSaveBackupFile = useCallback(async () => {
+    await handleSyncNow()
+    const env = await exportOfflineBackup()
+    const res = await saveBackupToFile(env)
+    if (res.cancelled) return
+    if (res.ok) {
+      setBackupNotice({
+        kind: 'ok',
+        text: `Backup saved successfully (${res.fileName}).`,
+      })
+      setSyncStatus(`Backup exported · ${new Date().toLocaleTimeString()}`)
+    } else {
+      setBackupNotice({
+        kind: 'err',
+        text: res.error ?? 'Could not save backup file.',
+      })
+    }
+  }, [handleSyncNow])
+
+  const handleSelectRestoreFile = useCallback((jsonText: string) => {
+    const check = validateOfflineBackup(jsonText)
+    if (!check.ok || !check.summary) {
+      setBackupNotice({
+        kind: 'err',
+        text: check.error ?? 'Invalid backup file. Existing progress was not changed.',
+      })
+      return
+    }
+    setBackupNotice(null)
+    setPendingRestore({ jsonText, summary: check.summary })
+  }, [])
+
+  const handleConfirmRestore = useCallback(async () => {
+    if (!pendingRestore) return
+    const res = await importOfflineBackup(pendingRestore.jsonText)
+    setPendingRestore(null)
+    if (!res.ok) {
+      setBackupNotice({
+        kind: 'err',
+        text: res.error ?? 'Restore failed. Existing progress was kept safe.',
+      })
+      return
+    }
+    setBackupNotice({
+      kind: 'ok',
+      text: `Backup restored (${res.restoredProfiles} profile, ${res.restoredLocalKeys} settings/save records). Reloading game…`,
+    })
+    setTimeout(() => {
+      window.location.reload()
+    }, 800)
+  }, [pendingRestore])
 
   const handleLogout = useCallback(async () => {
-    await signOutAccount()
-    try {
-      localStorage.removeItem('blr-player-profile')
-    } catch {
-      /* ignore */
-    }
+    // Login screen is disabled — simply return to the main menu while keeping local saves intact
     setCompanyOpen(false)
     setCareerOpen(false)
     setShowroomOpen(false)
     setJob(null)
     setMenu('main')
-    setProfile(null)
   }, [])
 
   // --- Transport Company, Fleet, Employees, Contracts & Finance Handlers ---
@@ -2889,8 +2882,8 @@ export default function App() {
             <OsmTrafficAndPeds
               graph={osmState.graph}
               enabled={aiTrafficEnabled}
-              trafficDensity={gfx.trafficDensity / 18}
-              npcDensity={gfx.pedestrianDensity / 18}
+              trafficDensity={gfx.trafficDensity}
+              npcDensity={gfx.pedestrianDensity}
               timeOfDay={time}
             />
           </>
@@ -3093,6 +3086,15 @@ export default function App() {
         )}
       </Canvas>
       {gfx.showPerfOverlay && <PerfOverlay sample={perfSample} preset={gfx.preset} />}
+      {osmState && !menu && (
+        <TrafficDebugHud
+          aiTrafficEnabled={aiTrafficEnabled}
+          onEnableTraffic={() => {
+            setAiTrafficEnabled(true)
+            worldManager.setAiTrafficEnabled(true)
+          }}
+        />
+      )}
 
       {/* Screen 1 — Real-Scale Bengaluru Loading & Error Overlay */}
       {!osmState && (
@@ -3106,7 +3108,7 @@ export default function App() {
 
       {/* Subtle Real-Scale OpenStreetMap Attribution */}
       {osmState && !menu && (
-        <div className="pointer-events-none fixed bottom-2 right-2 z-20 rounded bg-slate-950/65 px-2 py-0.5 text-[10px] text-slate-300">
+        <div className="pointer-events-none fixed bottom-0.5 left-1/2 -translate-x-1/2 whitespace-nowrap sm:left-auto sm:translate-x-0 sm:bottom-2 sm:right-2 z-20 rounded bg-slate-950/65 px-1.5 sm:px-2 py-0 sm:py-0.5 text-[8px] sm:text-[10px] text-slate-300/85 sm:text-slate-300">
           © OpenStreetMap · OpenFreeMap · {osmState.data.stats.roads.toLocaleString()} roads · {osmState.data.stats.buildings.toLocaleString()} buildings
         </div>
       )}
@@ -3331,7 +3333,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveShop(nearShop)}
-            className="pointer-events-auto fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-black shadow-2xl"
+            className="pointer-events-auto fixed bottom-[168px] sm:bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-black shadow-2xl"
           >
             🏪 Enter {nearShop.name}
           </button>
@@ -3341,7 +3343,7 @@ export default function App() {
       {/* Incoming Smartphone Job Notification Toast */}
       {job && jobAlertOffer && !phoneOpen && !pauseMenu && !menu && !activeDispatch && !onFoot && (
         <div
-          className="pointer-events-auto fixed bottom-28 left-1/2 z-30 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-amber-400/75 bg-slate-950/95 px-3.5 py-2 text-xs text-white shadow-2xl"
+          className="pointer-events-auto fixed bottom-[168px] sm:bottom-28 left-1/2 z-30 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 sm:gap-2.5 rounded-2xl border border-amber-400/75 bg-slate-950/95 px-3 sm:px-3.5 py-2 text-xs text-white shadow-2xl"
         >
           <span className="text-lg">{jobAlertOffer.kind === 'Delivery' ? '🍔' : jobAlertOffer.kind === 'BikeTaxi' ? '🛵' : jobAlertOffer.kind === 'Auto' ? '🛺' : '🚕'}</span>
           <div className="min-w-0">
@@ -3378,7 +3380,7 @@ export default function App() {
       {/* Dedicated Vehicle TOW / Recovery Button in Driving HUD */}
       {job && !onFoot && !menu && !pauseMenu && !showroomOpen && !careerOpen && !phoneOpen && !fullMapOpen && !activeShop && !pendingPayment && (
         <div
-          className="pointer-events-auto fixed right-2.5 top-[122px] z-25 flex flex-col items-end gap-1 sm:top-auto sm:bottom-[154px]"
+          className="pointer-events-auto fixed right-2 top-[98px] sm:right-2.5 z-25 flex flex-col items-end gap-1 sm:top-auto sm:bottom-[154px]"
           style={{ marginTop: 'env(safe-area-inset-top)' }}
         >
           <button
@@ -3393,7 +3395,7 @@ export default function App() {
                   ? `${hud.recoveryLabel} — Tap to recover`
                   : 'Emergency Tow to nearest safe road'
             }
-            className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black shadow-xl backdrop-blur-md transition active:scale-95 ${
+            className={`flex min-h-[36px] sm:min-h-[42px] items-center gap-1 sm:gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black shadow-xl backdrop-blur-md transition active:scale-95 ${
               towCooldownLeft > 0
                 ? 'cursor-not-allowed border-white/15 bg-slate-900/75 text-slate-400'
                 : hud?.needsRecovery
@@ -3614,18 +3616,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Player Login / Registration Screen over live skyline */}
-      {!profile && (
-        <AuthScreen
-          onAuthenticated={(prof, fromCloud) => {
-            setProfile(prof)
-            if (fromCloud) applyCloudSnapshot(prof.id)
-          }}
-        />
-      )}
-
-      {/* Clean Bengaluru-Only Main Menu Hub & Searchable Help Guide */}
-      {profile && menu && (
+      {/* Clean Bengaluru-Only Main Menu Hub (opens immediately — zero login required) */}
+      {menu && (
         <GameMenuHub
           menu={normalizeMenuKey(menu) as MenuKey}
           onNavigate={(next) => setMenu(next)}
@@ -3678,6 +3670,12 @@ export default function App() {
             saveAll()
             void handleSyncNow()
           }}
+          onSaveBackup={() => {
+            void handleSaveBackupFile()
+          }}
+          onSelectRestoreBackup={handleSelectRestoreFile}
+          backupNotice={backupNotice}
+          onDismissBackupNotice={() => setBackupNotice(null)}
           onLogout={handleLogout}
           onStartJob={start}
           onStartWalk={() => {
@@ -3867,30 +3865,88 @@ export default function App() {
             setActiveOfflineProfile(active)
             setOfflineStats(st)
           }}
-          onExportBackup={async () => {
-            const env = await exportOfflineBackup()
-            const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            a.href = url
-            a.download = `karnataka-sim-backup-${new Date().toISOString().slice(0, 10)}.json`
-            a.click()
-            URL.revokeObjectURL(url)
+          onExportBackup={() => {
+            void handleSaveBackupFile()
           }}
           onImportBackup={async (jsonText) => {
-            const res = await importOfflineBackup(jsonText)
-            if (res.ok) {
-              const all = await listOfflineProfiles()
-              const active = await getActiveOfflineProfile()
-              const st = await loadOfflineStats(active.playerId)
-              setOfflineProfiles(all)
-              setActiveOfflineProfile(active)
-              setOfflineStats(st)
-              return `Restored ${res.restoredProfiles} profile(s).`
+            const check = validateOfflineBackup(jsonText)
+            if (!check.ok || !check.summary) {
+              return check.error ?? 'Invalid backup file. Existing progress was not changed.'
             }
-            return res.error ?? 'Backup import failed.'
+            setStatsOpen(false)
+            setPendingRestore({ jsonText, summary: check.summary })
+            return 'Please confirm restore in the popup dialog.'
           }}
         />
+      )}
+
+      {/* Safe Restore Backup Confirmation Modal (never overwrites existing progress without confirmation) */}
+      {pendingRestore && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-amber-400/40 bg-slate-900 p-5 text-white shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-black text-amber-300">Confirm Backup Restore</h3>
+                <p className="mt-0.5 text-xs text-slate-300">
+                  Restoring this file will overwrite your current local game progress on this device.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingRestore(null)}
+                className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold hover:bg-white/20"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/40 p-3 text-xs">
+              <div>
+                <span className="text-slate-400">Driver</span>
+                <div className="font-bold text-white truncate">{pendingRestore.summary.displayName}</div>
+              </div>
+              <div>
+                <span className="text-slate-400">Saved Date</span>
+                <div className="font-bold text-white">
+                  {new Date(pendingRestore.summary.exportedAt).toLocaleDateString()}
+                </div>
+              </div>
+              <div>
+                <span className="text-slate-400">Cash Wallet</span>
+                <div className="font-bold text-emerald-300">₹{pendingRestore.summary.wallet}</div>
+              </div>
+              <div>
+                <span className="text-slate-400">Bank Balance</span>
+                <div className="font-bold text-sky-300">₹{pendingRestore.summary.bankBalance}</div>
+              </div>
+              <div>
+                <span className="text-slate-400">Vehicles Owned</span>
+                <div className="font-bold text-white">{pendingRestore.summary.vehiclesOwned}</div>
+              </div>
+              <div>
+                <span className="text-slate-400">Trips / Loans</span>
+                <div className="font-bold text-white">
+                  {pendingRestore.summary.totalTrips} trips · {pendingRestore.summary.activeLoans} loans
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingRestore(null)}
+                className="min-h-[42px] rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/20"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmRestore()}
+                className="min-h-[42px] rounded-xl bg-amber-400 px-5 text-xs font-black text-slate-950 hover:bg-amber-300"
+              >
+                Overwrite &amp; Restore
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* V1.0 Building & Vehicle Livery Studio Modal */}

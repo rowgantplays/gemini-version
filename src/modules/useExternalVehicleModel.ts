@@ -129,6 +129,7 @@ export function useExternalVehicleModel(
     }
   }, [
     config?.enabled,
+    config?.autoAligned,
     config?.targetLengthM,
     config?.scaleMultiplier,
     config?.yawOffsetDeg,

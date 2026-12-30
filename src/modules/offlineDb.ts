@@ -101,11 +101,28 @@ export interface OfflineProfileSaveSnapshot {
 }
 
 export interface OfflineBackupEnvelope {
-  format: 'bengaluru_rp_backup_v1'
+  format: 'bengaluru_rp_backup_v1' | 'bengaluru_rp_backup_v2'
   exportedAt: string
+  appName?: string
   profiles: PlayerIdentityRecord[]
   statistics: OfflineStatsRecord[]
   saves: OfflineProfileSaveSnapshot[]
+  /** Full snapshot of all local `blr-*` save keys (profile, wallet, bank, garage, loans, career, jobs, settings, liveries, GLB configs). */
+  localState?: Record<string, string>
+  checksum?: string
+}
+
+export interface OfflineBackupSummary {
+  format: string
+  exportedAt: string
+  profileCount: number
+  displayName: string
+  wallet: number
+  bankBalance: number
+  vehiclesOwned: number
+  totalTrips: number
+  activeLoans: number
+  localKeysCount: number
 }
 
 const DB_NAME = 'bengaluru_rp_offline_v1'
@@ -521,27 +538,230 @@ export async function loadOfflineProfileSnapshot(profileId: string): Promise<{ s
   return { snapshot: raw, valid: checksum === check }
 }
 
+function collectLocalSaveState(): Record<string, string> {
+  const out: Record<string, string> = {}
+  try {
+    if (typeof localStorage === 'undefined') return out
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (!k || !k.startsWith('blr-')) continue
+      // Skip ephemeral fallback/cache mirrors
+      if (k.startsWith('blr-idb-fb-')) continue
+      const val = localStorage.getItem(k)
+      if (typeof val === 'string') out[k] = val
+    }
+  } catch {
+    /* ignore storage read errors */
+  }
+  return out
+}
+
+function safeParseJson<T>(raw: string | undefined): T | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+
+function buildBackupPayloadChecksum(env: Omit<OfflineBackupEnvelope, 'checksum'>): string {
+  return computeChecksum(JSON.stringify(env))
+}
+
 export async function exportOfflineBackup(): Promise<OfflineBackupEnvelope> {
   const [profiles, statistics, saves] = await Promise.all([
     idbGetAll<PlayerIdentityRecord>('profiles'),
     idbGetAll<OfflineStatsRecord>('statistics'),
     idbGetAll<OfflineProfileSaveSnapshot>('saves'),
   ])
-  return {
-    format: 'bengaluru_rp_backup_v1',
+  const localState = collectLocalSaveState()
+  const base: Omit<OfflineBackupEnvelope, 'checksum'> = {
+    format: 'bengaluru_rp_backup_v2',
+    appName: 'Rapid Taxi Simulator',
     exportedAt: new Date().toISOString(),
     profiles,
     statistics,
     saves,
+    localState,
+  }
+  return {
+    ...base,
+    checksum: buildBackupPayloadChecksum(base),
   }
 }
 
-export async function importOfflineBackup(jsonText: string): Promise<{ ok: boolean; restoredProfiles: number; error?: string }> {
+/** Validates a backup JSON string (v1 or v2) WITHOUT modifying any existing data. */
+export function validateOfflineBackup(jsonText: string): {
+  ok: boolean
+  error?: string
+  summary?: OfflineBackupSummary
+  envelope?: OfflineBackupEnvelope
+} {
+  if (!jsonText || jsonText.trim().length < 2) {
+    return { ok: false, error: 'Backup file is empty.' }
+  }
+  let parsed: Partial<OfflineBackupEnvelope>
   try {
-    const parsed = JSON.parse(jsonText) as Partial<OfflineBackupEnvelope>
-    if (!parsed || parsed.format !== 'bengaluru_rp_backup_v1' || !Array.isArray(parsed.profiles)) {
-      return { ok: false, restoredProfiles: 0, error: 'Invalid backup file format.' }
+    parsed = JSON.parse(jsonText) as Partial<OfflineBackupEnvelope>
+  } catch {
+    return { ok: false, error: 'Invalid backup file: could not parse JSON.' }
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'Invalid backup file structure.' }
+  }
+  if (parsed.format !== 'bengaluru_rp_backup_v1' && parsed.format !== 'bengaluru_rp_backup_v2') {
+    return { ok: false, error: 'Unrecognized backup file format. Please choose a Rapid Taxi Simulator backup (.json).' }
+  }
+  if (!Array.isArray(parsed.profiles)) {
+    return { ok: false, error: 'Backup file is missing player profile records.' }
+  }
+
+  // Verify integrity checksum if present (v2 exports always include one)
+  if (parsed.format === 'bengaluru_rp_backup_v2' && typeof parsed.checksum === 'string' && parsed.checksum.length > 0) {
+    const { checksum, ...rest } = parsed as OfflineBackupEnvelope
+    const expected = buildBackupPayloadChecksum(rest)
+    if (checksum !== expected) {
+      return { ok: false, error: 'Backup file failed integrity check — file may be modified or corrupted.' }
     }
+  }
+
+  const ls = parsed.localState && typeof parsed.localState === 'object' ? parsed.localState : {}
+  const profLocal = safeParseJson<{ displayName?: string }>(ls['blr-player-profile'])
+  const walletLocal = safeParseJson<number>(ls['blr-wallet'])
+  const companyLocal = safeParseJson<{ personalBank?: number }>(ls['blr-company-v1'])
+  const bankLocal = safeParseJson<{ balance?: number }>(ls['blr-bank-wallet-v1'])
+  const garageLocal = safeParseJson<{ owned?: string[] }>(ls['blr-garage-v2'])
+  const careerLocal = safeParseJson<{ totalTrips?: number }>(ls['blr-career-v1'])
+  const loansLocal = safeParseJson<Array<{ remainingBalance?: number; status?: string }>>(ls['blr-vehicle-loans-v1'])
+
+  const firstStat = Array.isArray(parsed.statistics) && parsed.statistics[0] ? parsed.statistics[0] : null
+  const totalTripsFromStats = firstStat
+    ? (firstStat.career?.autoTrips ?? 0) +
+      (firstStat.career?.bikeTaxiTrips ?? 0) +
+      (firstStat.career?.taxiTrips ?? 0) +
+      (firstStat.career?.busTrips ?? 0) +
+      (firstStat.career?.foodDeliveries ?? 0)
+    : 0
+
+  const summary: OfflineBackupSummary = {
+    format: parsed.format,
+    exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+    profileCount: parsed.profiles.length,
+    displayName: profLocal?.displayName || parsed.profiles[0]?.displayName || 'Local Driver',
+    wallet: typeof walletLocal === 'number' && Number.isFinite(walletLocal) ? Math.round(walletLocal) : Math.round(firstStat?.finance?.walletBalance ?? 0),
+    bankBalance:
+      typeof bankLocal?.balance === 'number' && Number.isFinite(bankLocal.balance)
+        ? Math.round(bankLocal.balance)
+        : typeof companyLocal?.personalBank === 'number' && Number.isFinite(companyLocal.personalBank)
+          ? Math.round(companyLocal.personalBank)
+          : 0,
+    vehiclesOwned: Array.isArray(garageLocal?.owned) ? garageLocal.owned.length : 0,
+    totalTrips: typeof careerLocal?.totalTrips === 'number' ? careerLocal.totalTrips : totalTripsFromStats,
+    activeLoans: Array.isArray(loansLocal) ? loansLocal.filter((l) => (l?.remainingBalance ?? 0) > 0 && l?.status !== 'paid').length : 0,
+    localKeysCount: Object.keys(ls).length,
+  }
+
+  return { ok: true, summary, envelope: parsed as OfflineBackupEnvelope }
+}
+
+/**
+ * Saves backup envelope using the native device Save File dialog when supported,
+ * otherwise triggers a standard downloadable .json file (Android WebView & older browsers).
+ */
+export async function saveBackupToFile(
+  env: OfflineBackupEnvelope,
+): Promise<{ ok: boolean; cancelled?: boolean; fileName: string; method: 'picker' | 'download'; error?: string }> {
+  const fileName = `rapid-taxi-backup-${new Date().toISOString().slice(0, 10)}.json`
+  const jsonText = JSON.stringify(env, null, 2)
+  try {
+    const win = window as unknown as {
+      AndroidBackup?: {
+        saveFile?: (fileName: string, jsonContent: string) => void
+      }
+      __onAndroidBackupResult?: (ok: boolean, cancelled: boolean, error: string | null) => void
+      showSaveFilePicker?: (opts: {
+        suggestedName: string
+        types: Array<{ description: string; accept: Record<string, string[]> }>
+      }) => Promise<{
+        createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>
+      }>
+    }
+    if (typeof window !== 'undefined' && typeof win.AndroidBackup?.saveFile === 'function') {
+      return await new Promise((resolve) => {
+        let settled = false
+        const finish = (res: { ok: boolean; cancelled?: boolean; fileName: string; method: 'picker' | 'download'; error?: string }) => {
+          if (settled) return
+          settled = true
+          delete win.__onAndroidBackupResult
+          resolve(res)
+        }
+        win.__onAndroidBackupResult = (ok, cancelled, error) => {
+          finish({
+            ok,
+            cancelled: cancelled || undefined,
+            fileName,
+            method: 'picker',
+            error: error ?? undefined,
+          })
+        }
+        try {
+          win.AndroidBackup!.saveFile!(fileName, jsonText)
+        } catch (err) {
+          finish({
+            ok: false,
+            fileName,
+            method: 'picker',
+            error: err instanceof Error ? err.message : 'Failed to open Android save dialog.',
+          })
+        }
+      })
+    }
+    if (typeof window !== 'undefined' && typeof win.showSaveFilePicker === 'function') {
+      try {
+        const handle = await win.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{ description: 'Rapid Taxi Backup (JSON)', accept: { 'application/json': ['.json'] } }],
+        })
+        const writable = await handle.createWritable()
+        await writable.write(jsonText)
+        await writable.close()
+        return { ok: true, fileName, method: 'picker' }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return { ok: false, cancelled: true, fileName, method: 'picker' }
+        }
+        // Fall through smoothly to standard file download if blocked in iframe/WebView
+      }
+    }
+    const blob = new Blob([jsonText], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+    return { ok: true, fileName, method: 'download' }
+  } catch (err) {
+    return { ok: false, fileName, method: 'download', error: err instanceof Error ? err.message : 'Failed to save backup file.' }
+  }
+}
+
+export async function importOfflineBackup(jsonText: string): Promise<{
+  ok: boolean
+  restoredProfiles: number
+  restoredLocalKeys: number
+  summary?: OfflineBackupSummary
+  error?: string
+}> {
+  const check = validateOfflineBackup(jsonText)
+  if (!check.ok || !check.envelope) {
+    return { ok: false, restoredProfiles: 0, restoredLocalKeys: 0, error: check.error ?? 'Invalid backup file.' }
+  }
+  const parsed = check.envelope
+  try {
     let count = 0
     for (const p of parsed.profiles) {
       if (p && typeof p.playerId === 'string' && typeof p.displayName === 'string') {
@@ -566,9 +786,23 @@ export async function importOfflineBackup(jsonText: string): Promise<{ ok: boole
     if (count > 0 && parsed.profiles[0]) {
       await idbPut('meta', 'active_profile', { key: 'active_profile', value: parsed.profiles[0].playerId })
     }
-    return { ok: true, restoredProfiles: count }
+
+    let restoredLocalKeys = 0
+    if (parsed.localState && typeof parsed.localState === 'object' && typeof localStorage !== 'undefined') {
+      for (const [k, v] of Object.entries(parsed.localState)) {
+        if (!k.startsWith('blr-') || typeof v !== 'string') continue
+        try {
+          localStorage.setItem(k, v)
+          restoredLocalKeys++
+        } catch {
+          /* ignore quota error on single key */
+        }
+      }
+    }
+
+    return { ok: true, restoredProfiles: count, restoredLocalKeys, summary: check.summary }
   } catch {
-    return { ok: false, restoredProfiles: 0, error: 'Could not parse backup JSON.' }
+    return { ok: false, restoredProfiles: 0, restoredLocalKeys: 0, error: 'Failed while restoring backup data.' }
   }
 }
 

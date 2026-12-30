@@ -24,6 +24,7 @@ export interface VehiclePhysicsBody {
   height: number
   mass: number // kg
   isPlayer?: boolean
+  isParked?: boolean
   stalled?: boolean
   damage?: number
   impactTimer?: number

@@ -318,7 +318,7 @@ export function NavigationHud({
     <>
       {/* 1. Clean Interactive Real-OSM Circular Minimap (Top-Left) */}
       <div
-        className="fixed left-2.5 top-[62px] z-20"
+        className="fixed left-2 top-[98px] sm:left-2.5 sm:top-[62px] z-20"
         style={{ marginTop: 'env(safe-area-inset-top)', marginLeft: 'env(safe-area-inset-left)' }}
       >
         <button
@@ -326,7 +326,7 @@ export function NavigationHud({
           onClick={onOpenFullMap}
           aria-label="Open full Bengaluru map"
           title="Open full map"
-          className="block rounded-full focus:outline-none active:scale-95 transition-transform"
+          className="block rounded-full focus:outline-none active:scale-95 transition-transform scale-[0.75] origin-top-left sm:scale-100"
         >
           <OsmMiniMap
             playerPos={playerPos}
@@ -343,7 +343,7 @@ export function NavigationHud({
       {/* 2. Top-Center Turn-by-Turn Instruction Banner (ONLY navigation indicator on screen) */}
       {(hasActiveNav || hasError) && nav && (
         <div
-          className="pointer-events-auto fixed left-1/2 top-[62px] z-20 w-[min(340px,calc(100vw-138px))] min-w-[190px] -translate-x-1/2"
+          className="pointer-events-auto fixed left-[92px] right-[96px] top-[98px] sm:left-1/2 sm:right-auto sm:top-[62px] z-20 sm:w-[min(340px,calc(100vw-138px))] sm:min-w-[190px] sm:-translate-x-1/2"
           style={{ marginTop: 'env(safe-area-inset-top)' }}
         >
           {hasError ? (

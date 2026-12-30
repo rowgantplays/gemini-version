@@ -39,6 +39,8 @@ export interface ExternalVehicleModelConfig {
   offsetY: number
   offsetZ: number
   hideBuiltInLights: boolean
+  autoAligned?: boolean
+  detectedYawDeg?: number
   driverSeatOverride?: SeatAnchorOverride
   passengerSeatOverride?: SeatAnchorOverride
   cameraOverride?: CameraRigOverride
@@ -48,6 +50,143 @@ export interface ExternalVehicleModelConfig {
 export interface ExternalVehicleModelRegistry {
   version: 1
   configs: Record<string, ExternalVehicleModelConfig>
+}
+
+export type VehicleFitArchetype =
+  | 'hatchback'
+  | 'taxi'
+  | 'sedan'
+  | 'scooter'
+  | 'motorcycle'
+  | 'auto'
+  | 'citybus'
+  | 'truck'
+
+export interface VehicleFitProfile {
+  archetype: VehicleFitArchetype
+  label: string
+  targetLengthM: number
+  maxWidthM: number
+  maxHeightM: number
+  wheelGroundSnap: boolean
+  defaultCamera: CameraRigOverride
+  driverSeatRatio: { xRatio: number; yRatio: number; zRatio: number; scale: number }
+  passengerSeatRatio: { xRatio: number; yRatio: number; zRatio: number; scale: number }
+}
+
+/**
+ * Separate fitting profiles per vehicle category so cars, taxis, scooters,
+ * motorcycles, 3-wheel autos, city buses, and trucks are NEVER fitted with one
+ * universal scale or seat layout.
+ */
+export const VEHICLE_FIT_PROFILES: Record<VehicleFitArchetype, VehicleFitProfile> = {
+  hatchback: {
+    archetype: 'hatchback',
+    label: 'Compact Hatchback / Car',
+    targetLengthM: 4.0,
+    maxWidthM: 2.15,
+    maxHeightM: 1.85,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 9.5, tppHigh: 4.2, fppHeight: 1.38, fppOffsetZ: 0.52 },
+    driverSeatRatio: { xRatio: 0.22, yRatio: 0.34, zRatio: 0.04, scale: 0.9 },
+    passengerSeatRatio: { xRatio: -0.22, yRatio: 0.34, zRatio: -0.18, scale: 0.9 },
+  },
+  taxi: {
+    archetype: 'taxi',
+    label: 'Swift Dzire Taxi / Sedan',
+    targetLengthM: 4.45,
+    maxWidthM: 2.12,
+    maxHeightM: 1.82,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 10.2, tppHigh: 4.4, fppHeight: 1.42, fppOffsetZ: 0.58 },
+    driverSeatRatio: { xRatio: 0.22, yRatio: 0.34, zRatio: 0.05, scale: 0.9 },
+    passengerSeatRatio: { xRatio: -0.22, yRatio: 0.34, zRatio: -0.18, scale: 0.9 },
+  },
+  sedan: {
+    archetype: 'sedan',
+    label: 'Executive Sedan / SUV',
+    targetLengthM: 4.7,
+    maxWidthM: 2.2,
+    maxHeightM: 2.02,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 10.6, tppHigh: 4.4, fppHeight: 1.24, fppOffsetZ: 0.62 },
+    driverSeatRatio: { xRatio: 0.22, yRatio: 0.34, zRatio: 0.05, scale: 0.9 },
+    passengerSeatRatio: { xRatio: -0.22, yRatio: 0.34, zRatio: -0.18, scale: 0.9 },
+  },
+  scooter: {
+    archetype: 'scooter',
+    label: 'Honda Activa Scooter',
+    targetLengthM: 2.02,
+    maxWidthM: 0.96,
+    maxHeightM: 1.38,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 6.0, tppHigh: 2.9, fppHeight: 1.52, fppOffsetZ: 0.44 },
+    driverSeatRatio: { xRatio: 0.0, yRatio: 0.56, zRatio: -0.02, scale: 0.88 },
+    passengerSeatRatio: { xRatio: 0.0, yRatio: 0.58, zRatio: -0.26, scale: 0.88 },
+  },
+  motorcycle: {
+    archetype: 'motorcycle',
+    label: 'Motorcycle / Bike',
+    targetLengthM: 2.18,
+    maxWidthM: 1.0,
+    maxHeightM: 1.45,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 6.2, tppHigh: 2.9, fppHeight: 1.5, fppOffsetZ: 0.46 },
+    driverSeatRatio: { xRatio: 0.0, yRatio: 0.58, zRatio: -0.02, scale: 0.88 },
+    passengerSeatRatio: { xRatio: 0.0, yRatio: 0.62, zRatio: -0.28, scale: 0.88 },
+  },
+  auto: {
+    archetype: 'auto',
+    label: 'Indian Auto-Rickshaw (3-Wheeler)',
+    targetLengthM: 2.75,
+    maxWidthM: 1.55,
+    maxHeightM: 2.05,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 7.4, tppHigh: 3.7, fppHeight: 1.62, fppOffsetZ: 0.56 },
+    driverSeatRatio: { xRatio: 0.0, yRatio: 0.34, zRatio: 0.14, scale: 0.88 },
+    passengerSeatRatio: { xRatio: 0.0, yRatio: 0.34, zRatio: -0.24, scale: 0.88 },
+  },
+  citybus: {
+    archetype: 'citybus',
+    label: 'City Bus / BMTC',
+    targetLengthM: 10.2,
+    maxWidthM: 2.95,
+    maxHeightM: 3.65,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 18.5, tppHigh: 7.4, fppHeight: 2.48, fppOffsetZ: 3.85 },
+    driverSeatRatio: { xRatio: 0.28, yRatio: 0.36, zRatio: 0.4, scale: 0.92 },
+    passengerSeatRatio: { xRatio: -0.25, yRatio: 0.34, zRatio: 0.12, scale: 0.9 },
+  },
+  truck: {
+    archetype: 'truck',
+    label: 'Coach / Truck',
+    targetLengthM: 11.2,
+    maxWidthM: 3.05,
+    maxHeightM: 3.95,
+    wheelGroundSnap: true,
+    defaultCamera: { tppBack: 20.5, tppHigh: 8.2, fppHeight: 2.72, fppOffsetZ: 4.25 },
+    driverSeatRatio: { xRatio: 0.28, yRatio: 0.36, zRatio: 0.38, scale: 0.92 },
+    passengerSeatRatio: { xRatio: -0.26, yRatio: 0.36, zRatio: 0.32, scale: 0.9 },
+  },
+}
+
+export function getVehicleFitProfile(
+  vehicleId: string,
+  category?: VehicleCategory,
+  customKey?: string,
+): VehicleFitProfile {
+  const id = (vehicleId || '').toLowerCase()
+  const ck = (customKey || '').toLowerCase()
+  if (id === 'auto' || category === 'auto' || id.includes('rick')) return VEHICLE_FIT_PROFILES.auto
+  if (id === 'scooter' || ck === 'scooter' || id.includes('activa')) return VEHICLE_FIT_PROFILES.scooter
+  if (id === 'motorcycle' || id.includes('bike') || category === 'bike') return VEHICLE_FIT_PROFILES.motorcycle
+  if (id === 'taxi' || id.includes('dzire') || id.includes('cab')) return VEHICLE_FIT_PROFILES.taxi
+  if (id === 'hatchback' || id.includes('hatch') || id.includes('mini')) return VEHICLE_FIT_PROFILES.hatchback
+  if (id === 'modern' || id.includes('prime') || id.includes('suv') || id.includes('sedan')) return VEHICLE_FIT_PROFILES.sedan
+  if (id === 'citybus' || id.includes('bmtc')) return VEHICLE_FIT_PROFILES.citybus
+  if (id === 'sleeper' || id.includes('truck') || id.includes('lorry') || id.includes('coach')) return VEHICLE_FIT_PROFILES.truck
+  if (category === 'bus') return VEHICLE_FIT_PROFILES.citybus
+  return VEHICLE_FIT_PROFILES.hatchback
 }
 
 export interface RecommendedGlbSlotPreset {
@@ -66,31 +205,40 @@ export interface RecommendedGlbSlotPreset {
  */
 export const RECOMMENDED_GLB_SLOTS: RecommendedGlbSlotPreset[] = [
   {
-    vehicleId: 'taxi',
-    suggestedModelName: 'Maruti Suzuki Swift Dzire Taxi',
-    categoryLabel: 'Car / Taxi',
-    defaultUrlPath: '/models/swift_dzire_taxi.glb',
-    defaultLengthM: 4.45,
-    defaultCamera: { tppBack: 10.2, tppHigh: 4.4, fppHeight: 1.42, fppOffsetZ: 0.58 },
-    notes: 'RHD yellow-board sedan taxi. Front wheels steer, all 4 wheels rotate.',
+    vehicleId: 'auto',
+    suggestedModelName: 'Namma Auto (Official GLB)',
+    categoryLabel: 'Auto-Rickshaw',
+    defaultUrlPath: '/models/auto.glb',
+    defaultLengthM: 2.75,
+    defaultCamera: { tppBack: 7.4, tppHigh: 3.7, fppHeight: 1.62, fppOffsetZ: 0.56 },
+    notes: 'Permanent built-in 3-wheeler GLB with independent spinning tyres & front steering.',
   },
   {
     vehicleId: 'scooter',
-    suggestedModelName: 'White Honda Activa Scooter',
+    suggestedModelName: 'City Scooter (Official GLB)',
     categoryLabel: 'Scooter',
-    defaultUrlPath: '/models/honda_activa_white.glb',
+    defaultUrlPath: '/models/scooter.glb',
     defaultLengthM: 2.02,
     defaultCamera: { tppBack: 6.0, tppHigh: 2.9, fppHeight: 1.52, fppOffsetZ: 0.44 },
-    notes: 'Rider + pillion passenger positioned on saddle.',
+    notes: 'Permanent built-in scooter GLB with independent front/rear spinning tyres & steering.',
   },
   {
-    vehicleId: 'auto',
-    suggestedModelName: 'Indian Auto-Rickshaw',
-    categoryLabel: 'Auto-Rickshaw',
-    defaultUrlPath: '/models/indian_auto_rickshaw.glb',
-    defaultLengthM: 2.75,
-    defaultCamera: { tppBack: 7.4, tppHigh: 3.7, fppHeight: 1.62, fppOffsetZ: 0.56 },
-    notes: '3-wheeler with center driver seat & rear passenger bench.',
+    vehicleId: 'modern',
+    suggestedModelName: 'Executive Prime (Official GLB)',
+    categoryLabel: 'Car / Prime',
+    defaultUrlPath: '/models/taxi.glb',
+    defaultLengthM: 4.45,
+    defaultCamera: { tppBack: 10.2, tppHigh: 4.4, fppHeight: 1.38, fppOffsetZ: 0.6 },
+    notes: 'Permanent built-in Executive Prime GLB with 4 independent spinning tyres & front steering.',
+  },
+  {
+    vehicleId: 'taxi',
+    suggestedModelName: 'Classic City Cab',
+    categoryLabel: 'Car / Taxi',
+    defaultUrlPath: '/models/taxi.glb',
+    defaultLengthM: 4.45,
+    defaultCamera: { tppBack: 10.2, tppHigh: 4.4, fppHeight: 1.42, fppOffsetZ: 0.58 },
+    notes: 'Optional sedan taxi visual replacement.',
   },
   {
     vehicleId: 'motorcycle',
@@ -128,16 +276,72 @@ export const RECOMMENDED_GLB_SLOTS: RecommendedGlbSlotPreset[] = [
     defaultCamera: { tppBack: 9.5, tppHigh: 4.2, fppHeight: 1.38, fppOffsetZ: 0.52 },
     notes: 'Compact hatchback cab visual replacement.',
   },
-  {
-    vehicleId: 'modern',
-    suggestedModelName: 'Executive Prime Sedan / SUV',
-    categoryLabel: 'Car / Prime',
-    defaultUrlPath: '/models/executive_sedan.glb',
-    defaultLengthM: 4.7,
-    defaultCamera: { tppBack: 10.6, tppHigh: 4.4, fppHeight: 1.24, fppOffsetZ: 0.62 },
-    notes: 'Luxury prime cab visual replacement.',
-  },
 ]
+
+/**
+ * Permanent built-in default GLB vehicle assignments bundled inside public/models/.
+ * Every player automatically receives these three official models with zero uploads
+ * or external URLs required:
+ *   - auto.glb    -> NAMMA AUTO      (id: 'auto')
+ *   - scooter.glb -> CITY SCOOTER    (id: 'scooter')
+ *   - taxi.glb    -> EXECUTIVE PRIME (id: 'modern')
+ */
+export const BUILT_IN_DEFAULT_GLB_CONFIGS: Record<string, ExternalVehicleModelConfig> = {
+  auto: {
+    vehicleId: 'auto',
+    enabled: true,
+    label: 'Namma Auto (Official GLB)',
+    sourceKind: 'url',
+    sourceRef: '/models/auto.glb',
+    fileName: 'auto.glb',
+    targetLengthM: 2.75,
+    scaleMultiplier: 1.0,
+    yawOffsetDeg: 0,
+    offsetX: 0,
+    offsetY: 0,
+    offsetZ: 0,
+    hideBuiltInLights: true,
+    autoAligned: true,
+    detectedYawDeg: 0,
+    updatedAt: 0,
+  },
+  scooter: {
+    vehicleId: 'scooter',
+    enabled: true,
+    label: 'City Scooter (Official GLB)',
+    sourceKind: 'url',
+    sourceRef: '/models/scooter.glb',
+    fileName: 'scooter.glb',
+    targetLengthM: 2.02,
+    scaleMultiplier: 1.0,
+    yawOffsetDeg: 0,
+    offsetX: 0,
+    offsetY: 0,
+    offsetZ: 0,
+    hideBuiltInLights: true,
+    autoAligned: true,
+    detectedYawDeg: 0,
+    updatedAt: 0,
+  },
+  modern: {
+    vehicleId: 'modern',
+    enabled: true,
+    label: 'Executive Prime (Official GLB)',
+    sourceKind: 'url',
+    sourceRef: '/models/taxi.glb',
+    fileName: 'taxi.glb',
+    targetLengthM: 4.45,
+    scaleMultiplier: 1.0,
+    yawOffsetDeg: 0,
+    offsetX: 0,
+    offsetY: 0,
+    offsetZ: 0,
+    hideBuiltInLights: true,
+    autoAligned: true,
+    detectedYawDeg: 0,
+    updatedAt: 0,
+  },
+}
 
 export function getRecommendedSlotPreset(vehicleId: string): RecommendedGlbSlotPreset | undefined {
   return RECOMMENDED_GLB_SLOTS.find((p) => p.vehicleId === vehicleId)
@@ -200,6 +404,8 @@ export function createDefaultExternalConfig(
     offsetY: extra?.offsetY ?? 0,
     offsetZ: extra?.offsetZ ?? 0,
     hideBuiltInLights: extra?.hideBuiltInLights ?? false,
+    autoAligned: extra?.autoAligned,
+    detectedYawDeg: extra?.detectedYawDeg,
     driverSeatOverride: extra?.driverSeatOverride,
     passengerSeatOverride: extra?.passengerSeatOverride,
     cameraOverride: extra?.cameraOverride,
@@ -273,17 +479,38 @@ export function subscribeExternalModelConfigs(cb: () => void): () => void {
 }
 
 export function loadExternalModelRegistry(): ExternalVehicleModelRegistry {
+  const merged: Record<string, ExternalVehicleModelConfig> = {}
+  // Always seed permanent built-in defaults for Namma Auto, City Scooter & Executive Prime
+  for (const [k, v] of Object.entries(BUILT_IN_DEFAULT_GLB_CONFIGS)) {
+    merged[k] = { ...v }
+  }
   try {
-    if (typeof localStorage === 'undefined') return { version: 1, configs: {} }
+    if (typeof localStorage === 'undefined') return { version: 1, configs: merged }
     const raw = localStorage.getItem(EXTERNAL_GLB_CONFIG_KEY)
-    if (!raw) return { version: 1, configs: {} }
+    if (!raw) return { version: 1, configs: merged }
     const parsed = JSON.parse(raw) as Partial<ExternalVehicleModelRegistry>
     if (!parsed || typeof parsed.configs !== 'object' || !parsed.configs) {
-      return { version: 1, configs: {} }
+      return { version: 1, configs: merged }
     }
-    return { version: 1, configs: { ...parsed.configs } }
+    for (const [id, cfg] of Object.entries(parsed.configs)) {
+      if (!cfg) continue
+      // Keep official default URLs if a stale legacy config points nowhere or to missing pre-bundle paths
+      if (BUILT_IN_DEFAULT_GLB_CONFIGS[id] && cfg.sourceKind === 'url') {
+        const ref = String(cfg.sourceRef || '')
+        if (
+          ref.includes('swift_dzire') ||
+          ref.includes('honda_activa') ||
+          ref.includes('indian_auto_rickshaw') ||
+          ref.includes('executive_sedan')
+        ) {
+          continue
+        }
+      }
+      merged[id] = cfg
+    }
+    return { version: 1, configs: merged }
   } catch {
-    return { version: 1, configs: {} }
+    return { version: 1, configs: merged }
   }
 }
 
@@ -343,6 +570,8 @@ export function importExternalModelRegistryJson(jsonText: string): { ok: boolean
         offsetY: Number.isFinite(Number(raw.offsetY)) ? Number(raw.offsetY) : 0,
         offsetZ: Number.isFinite(Number(raw.offsetZ)) ? Number(raw.offsetZ) : 0,
         hideBuiltInLights: Boolean(raw.hideBuiltInLights),
+        autoAligned: typeof raw.autoAligned === 'boolean' ? raw.autoAligned : undefined,
+        detectedYawDeg: Number.isFinite(Number(raw.detectedYawDeg)) ? Number(raw.detectedYawDeg) : undefined,
         updatedAt: Date.now(),
       }
       count++

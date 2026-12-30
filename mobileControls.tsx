@@ -93,12 +93,16 @@ function HoldPad({
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={style}
-      className={`touch-control flex flex-col items-center justify-center rounded-2xl border transition-transform duration-75 ${
+      className={`touch-control flex flex-col items-center justify-center overflow-hidden rounded-2xl border px-0.5 transition-transform duration-75 ${
         active ? 'scale-95 border-amber-300 bg-amber-400/80 text-black shadow-lg shadow-amber-400/30' : ''
       } ${className}`}
     >
-      <span className="text-lg font-extrabold leading-none">{label}</span>
-      {sublabel && <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider opacity-85">{sublabel}</span>}
+      <span className="text-base sm:text-lg font-extrabold leading-none">{label}</span>
+      {sublabel && (
+        <span className="mt-0.5 max-w-full truncate text-[6.5px] sm:text-[9px] font-bold uppercase leading-none tracking-tight sm:tracking-wider opacity-90">
+          {sublabel}
+        </span>
+      )}
     </button>
   )
 }
@@ -352,7 +356,7 @@ function ActionChip({
         e.currentTarget.blur()
         onClick()
       }}
-      className={`touch-control flex h-9 min-w-[2.2rem] items-center justify-center rounded-xl border px-2 text-xs font-bold shadow transition active:scale-95 ${
+      className={`touch-control flex h-8 sm:h-9 min-w-[2rem] sm:min-w-[2.2rem] shrink-0 items-center justify-center rounded-xl border px-1.5 sm:px-2 text-[11px] sm:text-xs font-bold shadow transition active:scale-95 ${
         active
           ? 'border-amber-300 bg-amber-400/90 text-black'
           : 'border-white/30 bg-black/50 text-white hover:bg-black/65'
@@ -376,9 +380,25 @@ export function MobileDrivingControls({
   onOpenPhone,
   phoneAlert,
 }: TouchControlsProps) {
-  const unit = Math.round(62 * config.scale)
-  const wheelSize = Math.round(142 * config.scale)
-  const gap = Math.round(10 * config.scale)
+  const [vpWidth, setVpWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1024))
+  useEffect(() => {
+    const onResize = () => setVpWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  // Mobile-only (<640px) sizing so portrait phones fit cleanly with zero overlap; tablet & desktop stay 100% unchanged!
+  const isPhone = vpWidth < 640
+  const unit = isPhone
+    ? Math.max(44, Math.min(Math.round(52 * config.scale), Math.round((vpWidth - 28) * 0.14)))
+    : Math.round(62 * config.scale)
+  const wheelSize = isPhone
+    ? Math.min(Math.round(112 * config.scale), Math.round(vpWidth * 0.31))
+    : Math.round(142 * config.scale)
+  const gap = isPhone ? Math.max(6, Math.round(7 * config.scale)) : Math.round(10 * config.scale)
+  const arrowSize = isPhone ? Math.round(unit * 1.04) : Math.round(unit * 1.24)
+  const edgePx = isPhone ? Math.min(config.edgeOffset, 8) : config.edgeOffset
+  const bottomPx = isPhone ? Math.max(config.bottomOffset, 20) : config.bottomOffset
 
   // Live Gyroscope Steering State (gracefully falls back to touch buttons if unsupported)
   const [gyroAvailable, setGyroAvailable] = useState(true)
@@ -454,7 +474,7 @@ export function MobileDrivingControls({
     <div className="pointer-events-none fixed inset-0 z-20 select-none overflow-hidden">
       {/* Top Bar */}
       <div
-        className="pointer-events-auto fixed left-2 right-2 top-2 flex flex-wrap items-center justify-between gap-2"
+        className="pointer-events-auto fixed left-2 right-2 top-1.5 sm:top-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2"
         style={{
           paddingTop: 'env(safe-area-inset-top)',
           paddingLeft: 'env(safe-area-inset-left)',
@@ -462,17 +482,17 @@ export function MobileDrivingControls({
         }}
       >
         {/* Minimal mission, gear & speedometer HUD */}
-        <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-black/55 px-2.5 py-1.5 text-white shadow">
-          <div className="text-center leading-none">
-            <span className="text-lg font-black text-amber-400">{hud?.speed ?? 0}</span>
-            <span className="ml-0.5 text-[9px] font-semibold uppercase opacity-80">km/h</span>
+        <div className="flex w-full sm:w-auto items-center gap-2 rounded-xl border border-white/20 bg-black/60 sm:bg-black/55 px-2 sm:px-2.5 py-1 sm:py-1.5 text-white shadow overflow-hidden">
+          <div className="shrink-0 text-center leading-none">
+            <span className="text-base sm:text-lg font-black text-amber-400">{hud?.speed ?? 0}</span>
+            <span className="ml-0.5 text-[8px] sm:text-[9px] font-semibold uppercase opacity-80">km/h</span>
           </div>
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-900/90 text-xs font-black text-amber-300">
+          <div className="flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-md bg-emerald-900/90 text-[11px] sm:text-xs font-black text-amber-300">
             {hud?.gear ?? 1}
           </div>
-          <div className="h-5 w-px bg-white/20" />
-          <div className="text-[11px] leading-tight">
-            <div className="flex flex-wrap items-center gap-1.5 font-bold">
+          <div className="h-5 w-px shrink-0 bg-white/20" />
+          <div className="min-w-0 flex-1 text-[10px] sm:text-[11px] leading-tight">
+            <div className="flex items-center gap-1.5 truncate font-bold">
               <span>
                 {hud?.text ?? 'Driving'}
                 {hud && hud.text !== 'Free drive' ? ` · ${hud.dist}m` : ''}
@@ -508,7 +528,7 @@ export function MobileDrivingControls({
                 </span>
               )}
             </div>
-            <div className="text-[10px] text-white/80">
+            <div className="truncate text-[9px] sm:text-[10px] text-white/80">
               <span className="font-bold text-amber-300">{hud?.district ?? 'Bengaluru Urban'}</span> · {hud?.vehicleName ?? 'Auto'} · Fuel {hud?.fuel ?? 100}%
               {hud?.fuelRangeKm !== undefined ? ` (${hud.fuelRangeKm.toFixed(1)} km)` : ''} · Dmg {hud?.damage ?? 0}%
               {hud && hud.elevation > 1 ? ` · Elev ${hud.elevation}m` : ''}
@@ -517,7 +537,10 @@ export function MobileDrivingControls({
         </div>
 
         {/* Camera / Lights / Indicators / Phone / Exit / Audio / Gyro quick toggle / Pause */}
-        <div className="flex items-center gap-1" style={{ opacity: Math.max(0.75, config.opacity) }}>
+        <div
+          className="flex w-full sm:w-auto flex-nowrap items-center gap-1 overflow-x-auto sm:overflow-visible pb-0.5 sm:pb-0"
+          style={{ opacity: Math.max(0.75, config.opacity), scrollbarWidth: 'none' }}
+        >
           <ActionChip onClick={() => onTrigger('EXIT_VEH')} label="Exit vehicle to walk">
             🚶
           </ActionChip>
@@ -583,7 +606,7 @@ export function MobileDrivingControls({
       {/* Status message banner */}
       {hud?.message && (
         <div
-          className="pointer-events-none fixed left-1/2 top-16 -translate-x-1/2 rounded-lg bg-black/70 px-3 py-1 text-center text-xs font-semibold text-amber-300"
+          className="pointer-events-none fixed left-1/2 top-[186px] sm:top-16 max-w-[90vw] -translate-x-1/2 truncate rounded-lg bg-black/75 px-3 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-300"
           style={{ marginTop: 'env(safe-area-inset-top)' }}
         >
           {hud.message}
@@ -596,22 +619,22 @@ export function MobileDrivingControls({
       <div
         className="pointer-events-auto fixed flex flex-col items-start"
         style={{
-          left: `calc(${config.edgeOffset}px + env(safe-area-inset-left))`,
-          bottom: `calc(${config.bottomOffset}px + env(safe-area-inset-bottom))`,
+          left: `calc(${edgePx}px + env(safe-area-inset-left))`,
+          bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
           gap: 8,
           opacity: config.opacity,
         }}
       >
         {config.steeringMode === 'gyro' && (
-          <div className="flex items-center gap-2 rounded-xl border border-amber-400/50 bg-black/55 px-2.5 py-1.5 text-white shadow">
-            <svg viewBox="0 0 36 24" className="h-5 w-7 transition-transform duration-75" style={{ transform: `rotate(${gyroDeg}deg)` }}>
+          <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2 max-w-[104px] sm:max-w-none rounded-xl border border-amber-400/50 bg-black/60 sm:bg-black/55 px-2 sm:px-2.5 py-1.5 text-center sm:text-left text-white shadow">
+            <svg viewBox="0 0 36 24" className="h-4 w-6 sm:h-5 sm:w-7 shrink-0 transition-transform duration-75" style={{ transform: `rotate(${gyroDeg}deg)` }}>
               <rect x="2" y="4" width="32" height="16" rx="4" fill="none" stroke="#fbbf24" strokeWidth="2.5" />
               <line x1="18" y1="8" x2="18" y2="16" stroke="#22d3ee" strokeWidth="2" />
             </svg>
-            <div className="text-[10px] leading-tight">
-              <div className="font-bold text-amber-300">{gyroAvailable ? 'Gyro Active' : 'No Gyro Sensor'}</div>
+            <div className="text-[9px] sm:text-[10px] leading-tight">
+              <div className="font-bold text-amber-300">{gyroAvailable ? (isPhone ? 'Gyro On' : 'Gyro Active') : 'No Gyro'}</div>
               <button type="button" onClick={calibrateGyro} className="underline opacity-90">
-                Calibrate Center
+                {isPhone ? 'Calibrate' : 'Calibrate Center'}
               </button>
             </div>
           </div>
@@ -632,14 +655,14 @@ export function MobileDrivingControls({
                   dir="left"
                   steerWheel={steerWheel}
                   sensitivity={config.steeringSensitivity ?? 1.0}
-                  size={Math.round(unit * 1.24)}
+                  size={arrowSize}
                   label="Steer Left"
                 />
                 <SteeringArrowButton
                   dir="right"
                   steerWheel={steerWheel}
                   sensitivity={config.steeringSensitivity ?? 1.0}
-                  size={Math.round(unit * 1.24)}
+                  size={arrowSize}
                   label="Steer Right"
                 />
               </>
@@ -652,8 +675,8 @@ export function MobileDrivingControls({
       <div
         className="pointer-events-auto fixed flex flex-col items-end"
         style={{
-          right: `calc(${config.edgeOffset}px + env(safe-area-inset-right))`,
-          bottom: `calc(${config.bottomOffset}px + env(safe-area-inset-bottom))`,
+          right: `calc(${edgePx}px + env(safe-area-inset-right))`,
+          bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
           gap,
           opacity: config.opacity,
         }}

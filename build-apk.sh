@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "=== Building Bengaluru Rickshaw Simulator Android APK ==="
+echo "=== Building Rapid Taxi Simulator Android APK ==="
 npm install
 npm run android:sync
 cd android
