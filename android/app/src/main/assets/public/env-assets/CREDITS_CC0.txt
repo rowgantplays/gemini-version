@@ -8,3 +8,19 @@ All downloaded assets are CC0 1.0 Universal (Public Domain):
 
 PBR textures were downscaled from 2K JPG to 512x512 JPEG for 60 FPS desktop & Android performance.
 Re-run anytime via: node scripts/fetch-env-assets.mjs
+
+--- Bengaluru 2K PBR Textures (CC0 1.0) ---
+All textures below are CC0 1.0 Universal (Public Domain — free for commercial use, no attribution required):
+  - Poly Haven (https://polyhaven.com/textures):
+      asphalt_02 (roads, cracked tarmac), asphalt_04 (repaired asphalt patches),
+      interlocking_concrete_pavers (Bengaluru footpaths), painted_plaster_wall (residential walls),
+      concrete_wall_008 (concrete facades, rooftops, flyover pillars), brick_wall_02 (commercial/heritage walls),
+      painted_metal_shutter (shop shutters/storefronts), grass_ground (parks), dry_ground_01 (earth)
+  - ambientCG (https://ambientcg.com):
+      Facade006 (modern office glass/steel curtain-wall facade)
+      (plus existing Asphalt021, Concrete012, Grass004, Ground037, Bricks066)
+  - Note: textures.com requires account authentication for downloads; Poly Haven & ambientCG CC0 2K sources were used directly.
+
+Optimization: Primary Color & NormalGL maps kept at true 2048x2048 JPEG (stripped, progressive, Q78-82).
+Roughness, Metalness & AO maps kept at 1024x1024 grayscale JPEG for balanced Android/browser VRAM.
+Re-run anytime via: node scripts/fetch-bengaluru-pbr.mjs

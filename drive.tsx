@@ -42,6 +42,14 @@ import {
   getVehicleOccupantSpec,
   selectOccupantArchetypeIndex,
 } from './src/modules/vehicleOccupants'
+import {
+  getLoadedMainCharacterTemplate,
+  getVehicleDriverProfile,
+  instantiateMainCharacterRig,
+  loadMainCharacterTemplate,
+  updateMainDriverSeatedPose,
+  type MainCharacterRig,
+} from './src/modules/mainCharacterRig'
 import { useExternalVehicleModel } from './src/modules/useExternalVehicleModel'
 import { soundEngine } from './audio'
 import { BUS_ROUTE_STOPS } from './worldTerrain'
@@ -507,10 +515,28 @@ export function Drive({
         : baseOccSpec.passengerSeats,
     }
   }, [baseOccSpec, extModel.config])
-  const driverArch = useMemo(() => {
-    const idx = selectOccupantArchetypeIndex(occSpec.vehicleClass, 'driver', archetypeRoles, 1)
-    return archetypes[idx] ?? archetypes[0]
-  }, [occSpec.vehicleClass, archetypeRoles, archetypes])
+  const driverProfile = useMemo(
+    () =>
+      getVehicleDriverProfile(
+        vehicleDef.id,
+        occSpec.driverSeat,
+        occSpec.steering,
+        occSpec.isOpenTwoWheeler,
+      ),
+    [vehicleDef.id, occSpec.driverSeat, occSpec.steering, occSpec.isOpenTwoWheeler],
+  )
+  const mainDriverRigRef = useRef<MainCharacterRig | null>(null)
+  const [mainCharReady, setMainCharReady] = useState(() => !!getLoadedMainCharacterTemplate())
+  useEffect(() => {
+    if (mainCharReady) return
+    let cancelled = false
+    loadMainCharacterTemplate().then((tpl) => {
+      if (!cancelled && tpl) setMainCharReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [mainCharReady])
   const occInteriorMat = useMemo(
     () => new MeshStandardMaterial({ color: '#1b1d24', roughness: 0.92, metalness: 0.05 }),
     [],
@@ -665,11 +691,21 @@ export function Drive({
   const paxRightLeg = useRef<Mesh>(null)
 
   const driverRef = useRef<Group>(null)
-  const driverLArm = useRef<Mesh>(null)
-  const driverRArm = useRef<Mesh>(null)
-  const driverLLeg = useRef<Mesh>(null)
-  const driverRLeg = useRef<Mesh>(null)
   const steerWheelRef = useRef<Mesh>(null)
+
+  useEffect(() => {
+    const host = driverRef.current
+    const tpl = getLoadedMainCharacterTemplate()
+    if (!host || !tpl || !mainCharReady) return
+    const rig = instantiateMainCharacterRig(tpl)
+    host.add(rig.root)
+    mainDriverRigRef.current = rig
+    return () => {
+      mainDriverRigRef.current = null
+      host.remove(rig.root)
+      rig.dispose()
+    }
+  }, [mainCharReady, vehicleDef.id])
 
   const seatedPaxRef = useRef<Group>(null)
   const seatedPaxLArm = useRef<Mesh>(null)
@@ -2216,35 +2252,23 @@ export function Drive({
     }
 
     if (driverRef.current) {
-      // AUTO 2 uses the realistic articulated Indian male driver + 2-bone IK hands inside Auto2Cockpit
-      driverRef.current.visible = alive && !isAuto2Veh
-      if (alive && !isAuto2Veh) {
-        const dp = computeSeatedPose(
-          occSpec.driverSeat,
-          c.elapsedTime,
-          0,
-          steer.current,
-          Math.abs(g.v),
-          occSpec.isOpenTwoWheeler,
-        )
-        driverRef.current.position.set(occSpec.driverSeat.x, dp.originY, occSpec.driverSeat.z)
-        driverRef.current.rotation.set(dp.torsoPitch, dp.torsoYaw, dp.torsoRoll)
-        if (driverLArm.current) {
-          driverLArm.current.rotation.x = dp.leftArmX
-          driverLArm.current.rotation.z = dp.leftArmZ
-        }
-        if (driverRArm.current) {
-          driverRArm.current.rotation.x = dp.rightArmX
-          driverRArm.current.rotation.z = dp.rightArmZ
-        }
-        if (driverLLeg.current) {
-          driverLLeg.current.rotation.x = dp.leftLegX
-          driverLLeg.current.rotation.z = dp.leftLegZ
-        }
-        if (driverRLeg.current) {
-          driverRLeg.current.rotation.x = dp.rightLegX
-          driverRLeg.current.rotation.z = dp.rightLegZ
-        }
+      driverRef.current.visible = alive
+      const rig = mainDriverRigRef.current
+      if (alive && rig && car.current) {
+        updateMainDriverSeatedPose(rig, {
+          profile: driverProfile,
+          steering: occSpec.steering,
+          steerAngle: steer.current,
+          speedMps: Math.abs(g.v),
+          throttle: gasPressed ? 1 : 0,
+          brake: brakePressed ? 1 : 0,
+          bumpY: g.suspY ?? 0,
+          elapsed: c.elapsedTime,
+          isDriverFpp: isDriverFppRef.current,
+          handlebarRig: isAuto2Veh ? (extModel.rig?.handlebarRig ?? null) : null,
+          extRoot: isAuto2Veh ? (extModel.rig?.root ?? null) : null,
+          vehicleHost: car.current,
+        })
       }
     }
 
@@ -2364,8 +2388,8 @@ export function Drive({
     const pB = g.paxBlend
     const interiorB = Math.max(b, pB)
 
-    // Keep Auto2Cockpit informed whether Driver FPP is active (hides complete body/head group as one unit — never headless!)
-    isDriverFppRef.current = isAuto2Veh && g.cockpit && b > 0.35 && !g.passengerCam
+    // Hide ONLY the main character's head in Driver FPP across all vehicles; complete character visible in TPP/PAX/CIN/360°!
+    isDriverFppRef.current = g.cockpit && b > 0.35 && !g.passengerCam
 
     // Read live per-vehicle, per-view FPP camera adjustment profiles (cached, zero allocations, instant live preview!)
     const drvFppProf = getFppCameraProfile(vehicleDef.id, 'driver')
@@ -2969,14 +2993,8 @@ export function Drive({
             <torusGeometry args={[occSpec.steering.radius, Math.max(0.02, occSpec.steering.radius * 0.14), 6, 16]} />
           </mesh>
         )}
-        {/* Visible Player Driver seated in exact RHD driver seat */}
-        <group ref={driverRef} scale={occSpec.driverSeat.scale} visible={vehicleState.damage < 100}>
-          <mesh geometry={driverArch.bodyGeo} material={humanMat} castShadow />
-          <mesh ref={driverLArm} geometry={driverArch.leftArmGeo} material={humanMat} position={[-0.22, 1.24, 0]} />
-          <mesh ref={driverRArm} geometry={driverArch.rightArmGeo} material={humanMat} position={[0.22, 1.24, 0]} />
-          <mesh ref={driverLLeg} geometry={driverArch.leftLegGeo} material={humanMat} position={[-0.1, 0.72, 0]} />
-          <mesh ref={driverRLeg} geometry={driverArch.rightLegGeo} material={humanMat} position={[0.1, 0.72, 0]} />
-        </group>
+        {/* Permanent real 65-bone GLB main character seated cleanly per vehicle profile */}
+        <group ref={driverRef} visible={vehicleState.damage < 100} />
         {/* Visible Seated Job Passenger (auto, bike pillion, car, taxi, van) */}
         {vehicleDef.category !== 'bus' && occSpec.passengerSeats[0] && (
           <group ref={seatedPaxRef} scale={occSpec.passengerSeats[0].scale} visible={false}>

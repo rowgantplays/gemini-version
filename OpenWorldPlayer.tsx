@@ -1,12 +1,18 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Group, Mesh, PerspectiveCamera, Vector3 } from 'three'
+import { Group, PerspectiveCamera, Vector3 } from 'three'
 import { blocked, type Built } from './build'
-import { getHumanArchetypes, getHumanMaterial } from './humanModels'
 import { SHOP_OUTLETS, type ShopOutlet } from './jobsSystem'
 import { getKarnatakaSurfaceY } from './karnatakaWorld'
 import { sampleWater } from './waterPhysics'
 import { WaterSplashFX, type SplashState } from './WaterSplashFX'
+import {
+  getLoadedMainCharacterTemplate,
+  instantiateMainCharacterRig,
+  loadMainCharacterTemplate,
+  updateMainCharacterOnFootPose,
+  type MainCharacterRig,
+} from './src/modules/mainCharacterRig'
 import { soundEngine } from './audio'
 import { world } from './signals'
 import type { MoveVecState } from './src/components/BgmiJoystick'
@@ -88,14 +94,35 @@ export function OpenWorldPlayer({
 }) {
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
-  const arch = useMemo(() => getHumanArchetypes()[0], [])
-  const mat = useMemo(() => getHumanMaterial(), [])
-
   const bodyRef = useRef<Group>(null)
-  const lArmRef = useRef<Mesh>(null)
-  const rArmRef = useRef<Mesh>(null)
-  const lLegRef = useRef<Mesh>(null)
-  const rLegRef = useRef<Mesh>(null)
+  const mainRigRef = useRef<MainCharacterRig | null>(null)
+  const [charReady, setCharReady] = useState(() => !!getLoadedMainCharacterTemplate())
+
+  useEffect(() => {
+    if (charReady) return
+    let cancelled = false
+    loadMainCharacterTemplate().then((tpl) => {
+      if (!cancelled && tpl) setCharReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [charReady])
+
+  useEffect(() => {
+    const host = bodyRef.current
+    const tpl = getLoadedMainCharacterTemplate()
+    if (!host || !tpl || !charReady) return
+    const rig = instantiateMainCharacterRig(tpl)
+    rig.root.scale.setScalar(0.94) // realistic ~1.73 m Indian adult
+    host.add(rig.root)
+    mainRigRef.current = rig
+    return () => {
+      mainRigRef.current = null
+      host.remove(rig.root)
+      rig.dispose()
+    }
+  }, [charReady])
 
   const splashRef = useRef<SplashState>({ active: false, x: 0, y: 0, z: 0, intensity: 0, speed: 0 })
 
@@ -488,109 +515,25 @@ export function OpenWorldPlayer({
       osmWorld.playerZ = g.z
     }
 
-    // Drive articulated limb animations
-    const t = g.animT
-    let bodyPitch = 0
-    let bodyRoll = 0
-    let bobY = 0
-    let lArm = 0
-    let rArm = 0
-    let lLeg = 0
-    let rLeg = 0
-
-    if (g.action === 'walk' || g.action === 'run') {
-      const speedNorm = Math.min(1, groundSpeed / 8.5)
-      const amp = 0.28 + speedNorm * 0.62
-      const s = Math.sin(g.stridePhase) * amp
-      lArm = s * 0.92
-      rArm = -s * 0.92
-      lLeg = -s
-      rLeg = s
-      bodyPitch = 0.03 + speedNorm * 0.14
-      bodyRoll = g.turnLean + Math.sin(g.stridePhase) * (0.02 + speedNorm * 0.025)
-      bobY = Math.abs(Math.sin(g.stridePhase)) * (0.022 + speedNorm * 0.05)
-    } else if (g.action === 'swim') {
-      bodyPitch = 1.38
-      lArm = -1.6 + Math.sin(t * 7) * 1.15
-      rArm = -1.6 - Math.sin(t * 7) * 1.15
-      lLeg = Math.sin(t * 11) * 0.45
-      rLeg = -Math.sin(t * 11) * 0.45
-      bobY = 0.25
-    } else if (g.action === 'dance') {
-      if (g.danceStyle === 'bhangra') {
-        bobY = Math.abs(Math.sin(t * 9.5)) * 0.16
-        lArm = -2.4 + Math.sin(t * 9.5) * 0.45
-        rArm = -2.4 - Math.sin(t * 9.5) * 0.45
-        lLeg = Math.sin(t * 4.75) * 0.55
-        rLeg = -Math.sin(t * 4.75) * 0.55
-        bodyRoll = Math.sin(t * 4.75) * 0.14
-      } else if (g.danceStyle === 'house') {
-        bobY = Math.abs(Math.sin(t * 11)) * 0.09
-        lArm = -0.8 + Math.sin(t * 11) * 0.8
-        rArm = -0.8 + Math.cos(t * 11) * 0.8
-        lLeg = Math.sin(t * 11) * 0.35
-        rLeg = -Math.sin(t * 11) * 0.35
-        bodyRoll = Math.sin(t * 5.5) * 0.18
-      } else {
-        // Classical graceful wave groove
-        bobY = Math.sin(t * 5) * 0.05
-        lArm = -1.9 + Math.sin(t * 3.8) * 0.65
-        rArm = -1.2 + Math.cos(t * 3.8) * 0.65
-        lLeg = 0.18
-        rLeg = -0.18
-        bodyRoll = Math.sin(t * 3.8) * 0.09
-      }
-    } else if (g.action === 'fight') {
-      const p = 1 - g.fightTimer / 0.42
-      const snap = Math.sin(p * Math.PI)
-      if (g.fightCombo === 0) {
-        lArm = -1.55 * snap - 0.5
-        rArm = -0.65
-        bodyPitch = 0.12 * snap
-      } else if (g.fightCombo === 1) {
-        rArm = -1.75 * snap - 0.5
-        lArm = -0.6
-        bodyRoll = -0.18 * snap
-      } else {
-        rLeg = -1.55 * snap
-        lArm = -0.9 * snap
-        rArm = 0.6 * snap
-        bodyPitch = -0.2 * snap
-      }
-    } else if (g.action === 'sit') {
-      bobY = -0.46
-      lLeg = -1.45
-      rLeg = -1.45
-      lArm = -0.4
-      rArm = -0.4
-    } else if (g.action === 'talk') {
-      rArm = -0.8 + Math.sin(t * 5.5) * 0.45
-      lArm = -0.35 + Math.cos(t * 4.2) * 0.2
-    } else if (g.action === 'jump') {
-      lArm = -0.95
-      rArm = -0.95
-      lLeg = 0.35
-      rLeg = -0.35
-    }
-
-    // Smoothly blend limb poses between transitions (no snapping!)
-    const blend = Math.min(1, dt * 14)
-    g.poseLArm += (lArm - g.poseLArm) * blend
-    g.poseRArm += (rArm - g.poseRArm) * blend
-    g.poseLLeg += (lLeg - g.poseLLeg) * blend
-    g.poseRLeg += (rLeg - g.poseRLeg) * blend
-    g.posePitch += (bodyPitch - g.posePitch) * blend
-    g.poseRoll += (bodyRoll - g.poseRoll) * blend
-    g.poseBob += (bobY - g.poseBob) * blend
-
+    // Drive permanent 65-bone GLB main character (real Idle clip + speed-matched locomotion!)
     if (bodyRef.current) {
-      bodyRef.current.position.set(g.x, g.y + g.poseBob, g.z)
-      bodyRef.current.rotation.set(g.posePitch, g.yaw, g.poseRoll, 'YXZ')
+      bodyRef.current.position.set(g.x, g.y, g.z)
+      bodyRef.current.rotation.set(0, g.yaw, 0)
     }
-    if (lArmRef.current) lArmRef.current.rotation.x = g.poseLArm
-    if (rArmRef.current) rArmRef.current.rotation.x = g.poseRArm
-    if (lLegRef.current) lLegRef.current.rotation.x = g.poseLLeg
-    if (rLegRef.current) rLegRef.current.rotation.x = g.poseRLeg
+    const rig = mainRigRef.current
+    if (rig) {
+      updateMainCharacterOnFootPose(rig, {
+        action: g.action,
+        danceStyle: g.danceStyle,
+        fightCombo: g.fightCombo,
+        fightProgress: g.fightTimer > 0 ? 1 - g.fightTimer / 0.42 : 0,
+        groundSpeed,
+        stridePhase: g.stridePhase,
+        turnLean: g.turnLean,
+        elapsed: g.animT,
+        dt,
+      })
+    }
 
     // Smooth GTA-style 3rd-person chase camera behind player
     if (camera instanceof PerspectiveCamera && Math.abs(camera.fov - 56) > 0.2) {
@@ -639,13 +582,7 @@ export function OpenWorldPlayer({
 
   return (
     <>
-      <group ref={bodyRef} scale={arch.scale}>
-        <mesh geometry={arch.bodyGeo} material={mat} castShadow />
-        <mesh ref={lArmRef} geometry={arch.leftArmGeo} material={mat} position={[-0.22, 1.24, 0]} castShadow />
-        <mesh ref={rArmRef} geometry={arch.rightArmGeo} material={mat} position={[0.22, 1.24, 0]} castShadow />
-        <mesh ref={lLegRef} geometry={arch.leftLegGeo} material={mat} position={[-0.1, 0.72, 0]} castShadow />
-        <mesh ref={rLegRef} geometry={arch.rightLegGeo} material={mat} position={[0.1, 0.72, 0]} castShadow />
-      </group>
+      <group ref={bodyRef} />
       <WaterSplashFX stateRef={splashRef} />
     </>
   )

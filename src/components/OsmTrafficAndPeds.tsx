@@ -27,15 +27,23 @@ import {
   type VehicleRig,
   type WheelSpec,
 } from '../../vehicleModels'
-import { getHumanArchetypes, getHumanMaterial } from '../../humanModels'
 import { BUS_ROUTES } from '../../jobsSystem'
 import {
-  computeSeatedPose,
   getVehicleOccupantSpec,
-  selectOccupantArchetypeIndex,
   type SeatSlot,
   type VehicleOccupantSpec,
 } from '../modules/vehicleOccupants'
+import {
+  SEATED_NPC_CHARACTER_DEFS,
+  assignUniqueVehicleOccupants,
+  getLoadedSeatedNpcTemplate,
+  instantiateSeatedNpcRig,
+  loadSeatedNpcTemplate,
+  updateSeatedNpcPose,
+  type SeatedNpcRigInstance,
+  type SeatedNpcTemplate,
+  type SeatedOccupantAssignment,
+} from '../modules/npcVehicleOccupantRig'
 import {
   getSignalAspectForHeading,
   pickNextOsmEdge,
@@ -43,6 +51,17 @@ import {
   type OsmRoadGraph,
 } from '../modules/bengaluruRoadGraph'
 import { osmWorld } from '../modules/osmWorldState'
+import {
+  NPC_CHARACTER_DEFS,
+  getLoadedNpcTemplate,
+  getNpcContactShadowAssets,
+  instantiateNpcRig,
+  loadNpcTemplate,
+  updateNpcRigPose,
+  type NpcAnimParams,
+  type NpcCharacterTemplate,
+  type NpcRigInstance,
+} from '../modules/npcCharacterLibrary'
 import {
   cloneOfficialCityGlbInstance,
   loadOfficialCityGlbTemplate,
@@ -58,6 +77,7 @@ import {
   getVehicleDynamics,
   type AiVehicleDynamics,
 } from '../modules/aiTrafficLogic'
+import { OsmCowNpcsLayer } from './OsmCowNpcs'
 
 // Zero-GC shared scratch helpers for hot useFrame loops
 const _reusedEdgeMap = new Map<number, number>()
@@ -101,8 +121,8 @@ interface AiCar {
   bounceVelR: number
   damage: number
   spec: VehicleOccupantSpec
-  driverArch: number
-  paxArches: number[]
+  driverOcc: SeatedOccupantAssignment
+  paxOccs: SeatedOccupantAssignment[]
   paxCount: number
   seed: number
   stuckSec: number
@@ -123,10 +143,18 @@ interface OsmPed {
   sidePos: number
   sideExtra: number
   archIndex: number
+  charId: string
+  tintIdx: number
+  scaleMul: number
   phase: number
   state: PedBehavior
   stateTimer: number
   isBusWaiter: boolean
+  moveBlend: number
+  runBlend: number
+  talkBlend: number
+  turnRate: number
+  prevHeading: number
   x: number
   y: number
   z: number
@@ -454,69 +482,61 @@ class LayerErrorBoundary extends Component<
   }
 }
 
-function SeatedHuman({
-  seat,
-  archIndex,
-  steerAngle,
-  isBike,
-  seed,
-  humanMat,
-}: {
+interface MountedVehicleOccupant {
+  rig: SeatedNpcRigInstance
   seat: SeatSlot
-  archIndex: number
-  steerAngle: number
-  isBike: boolean
   seed: number
-  humanMat: ReturnType<typeof getHumanMaterial>
+}
+
+/**
+ * Lightweight GPU-skinned real NPC GLB seated occupant mounted in vehicle-local coordinates.
+ * Shares cached template geometries & PBR textures across all AI vehicles; disposes only
+ * its own Skeleton instance on unmount. Zero primitive placeholder geometry.
+ */
+function NpcGlbSeatedOccupant({
+  template,
+  variantIndex,
+  seat,
+  spec,
+  seed,
+  onReady,
+}: {
+  template: SeatedNpcTemplate
+  variantIndex: number
+  seat: SeatSlot
+  spec: VehicleOccupantSpec
+  seed: number
+  onReady: (entry: MountedVehicleOccupant | null) => void
 }) {
-  const arch = useMemo(() => {
-    const all = getHumanArchetypes()
-    return all[Math.abs(archIndex) % all.length]
-  }, [archIndex])
+  const hostRef = useRef<Group | null>(null)
 
-  const pose = useMemo(
-    () => computeSeatedPose(seat, 0, seed, steerAngle, 6, isBike),
-    [seat, seed, steerAngle, isBike],
-  )
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const rig = instantiateSeatedNpcRig(template, variantIndex)
+    // Apply exact initial seated pose immediately on mount so frame 1 is never T-posed
+    updateSeatedNpcPose(rig, {
+      seat,
+      steering: spec.steering,
+      isOpenTwoWheeler: spec.isOpenTwoWheeler,
+      interiorFloorY: spec.windowSpec.interiorFloorY,
+      roofInnerY: spec.windowSpec.roofInnerY,
+      timeSec: 0,
+      seed,
+      steerAngle: 0,
+      speedMps: 0,
+    })
+    host.add(rig.root)
+    const entry: MountedVehicleOccupant = { rig, seat, seed }
+    onReady(entry)
+    return () => {
+      onReady(null)
+      host.remove(rig.root)
+      rig.dispose()
+    }
+  }, [template, variantIndex, seat, spec, seed, onReady])
 
-  return (
-    <group position={[seat.x, pose.originY, seat.z]} scale={seat.scale}>
-      <mesh
-        geometry={arch.bodyGeo}
-        material={humanMat}
-        rotation={[pose.torsoPitch, pose.torsoYaw, pose.torsoRoll]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.leftArmGeo}
-        material={humanMat}
-        position={[-0.22, 1.24, 0]}
-        rotation={[pose.leftArmX, 0, pose.leftArmZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.rightArmGeo}
-        material={humanMat}
-        position={[0.22, 1.24, 0]}
-        rotation={[pose.rightArmX, 0, pose.rightArmZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.leftLegGeo}
-        material={humanMat}
-        position={[-0.1, 0.72, 0]}
-        rotation={[pose.leftLegX, 0, pose.leftLegZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.rightLegGeo}
-        material={humanMat}
-        position={[0.1, 0.72, 0]}
-        rotation={[pose.rightLegX, 0, pose.rightLegZ]}
-        frustumCulled={false}
-      />
-    </group>
-  )
+  return <group ref={hostRef} />
 }
 
 function createSolidVertexMat(): MeshStandardMaterial {
@@ -959,8 +979,29 @@ function OsmAiTrafficLayer({
   sharedFleet: TrafficFleetSlot[]
   officialTemplates: OfficialTemplateMap
 }) {
-  const humanMat = useMemo(() => getHumanMaterial(), [])
-  const archetypes = useMemo(() => getHumanArchetypes(), [])
+  // Load real seated NPC GLB templates ONCE globally (shares GLB fetch & textures with pedestrians!)
+  const [seatedNpcTemplates, setSeatedNpcTemplates] = useState<Record<string, SeatedNpcTemplate>>(() => {
+    const init: Record<string, SeatedNpcTemplate> = {}
+    for (const def of SEATED_NPC_CHARACTER_DEFS) {
+      const cached = getLoadedSeatedNpcTemplate(def.id)
+      if (cached) init[def.id] = cached
+    }
+    return init
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    for (const def of SEATED_NPC_CHARACTER_DEFS) {
+      if (seatedNpcTemplates[def.id]) continue
+      loadSeatedNpcTemplate(def).then((tpl) => {
+        if (cancelled || !tpl) return
+        setSeatedNpcTemplates((prev) => (prev[def.id] ? prev : { ...prev, [def.id]: tpl }))
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fleet = sharedFleet
   const fleetRef = useRef<TrafficFleetSlot[]>(sharedFleet)
@@ -971,6 +1012,27 @@ function OsmAiTrafficLayer({
   useEffect(() => {
     officialTemplatesRef.current = officialTemplates
   }, [officialTemplates])
+
+  // Cache exact occupant specs per fleet slot using real official GLB dimensions once loaded
+  const slotOccSpecs = useMemo<Map<string, VehicleOccupantSpec>>(() => {
+    const map = new Map<string, VehicleOccupantSpec>()
+    for (const slot of sharedFleet) {
+      const officialTpl = slot.officialKind ? officialTemplates[slot.officialKind] : undefined
+      if (officialTpl) {
+        const [w, h, l] = officialTpl.rig.stats.dimensionsM
+        if (l > 0.5 && w > 0.3 && h > 0.5) {
+          map.set(slot.key, getVehicleOccupantSpec(slot.active.name, l, w, h))
+          continue
+        }
+      }
+      map.set(slot.key, getVehicleOccupantSpec(slot.active.name, slot.active.length, slot.active.width, slot.active.height))
+    }
+    return map
+  }, [sharedFleet, officialTemplates])
+  const slotOccSpecsRef = useRef<Map<string, VehicleOccupantSpec>>(slotOccSpecs)
+  useEffect(() => {
+    slotOccSpecsRef.current = slotOccSpecs
+  }, [slotOccSpecs])
 
   const targetCars = computeTargetTrafficCount(trafficDensity, timeOfDay)
   const spawnCounterRef = useRef(0)
@@ -987,7 +1049,6 @@ function OsmAiTrafficLayer({
     const baseFleet = fleetRef.current
     if (baseFleet.length === 0) return []
     const rng = seededRng(202607)
-    const archRoles = archetypes.map((a) => a.role)
     const usedEdges = new Map<number, number>()
     const list: AiCar[] = []
 
@@ -1030,14 +1091,13 @@ function OsmAiTrafficLayer({
         spec.passengerSeats.length,
         isBus
           ? 2 + Math.floor(rng() * Math.max(1, spec.maxAiPassengers - 1))
-          : spec.maxAiPassengers > 0
-            ? Math.floor(rng() * (spec.maxAiPassengers + 1))
-            : 0,
+          : spec.vehicleClass === 'taxi'
+            ? 1 + Math.floor(rng() * Math.max(1, spec.maxAiPassengers))
+            : spec.maxAiPassengers > 0
+              ? Math.floor(rng() * (spec.maxAiPassengers + 1))
+              : 0,
       )
-      const paxArches: number[] = []
-      for (let p = 0; p < paxCount; p++) {
-        paxArches.push(selectOccupantArchetypeIndex(spec.vehicleClass, 'passenger', archRoles, i * 11 + p + 3))
-      }
+      const occAssignments = assignUniqueVehicleOccupants(spec.vehicleClass, paxCount, i * 97 + 13)
       const busRouteIdx = i % Math.max(1, BUS_ROUTES.length)
       const catForMass =
         spec.vehicleClass === 'scooter' || spec.vehicleClass === 'motorcycle'
@@ -1082,8 +1142,8 @@ function OsmAiTrafficLayer({
         bounceVelR: 0,
         damage: 0,
         spec,
-        driverArch: selectOccupantArchetypeIndex(spec.vehicleClass, 'driver', archRoles, i * 7 + 1),
-        paxArches,
+        driverOcc: occAssignments.driver,
+        paxOccs: occAssignments.passengers,
         paxCount,
         seed: i * 97 + 13,
         stuckSec: 0,
@@ -1101,7 +1161,7 @@ function OsmAiTrafficLayer({
     osmWorld.trafficStats.targetCount = targetCars
     osmWorld.trafficStats.status = list.length > 0 ? 'Active' : 'Error'
     return list
-  }, [enabled, graph, targetCars, archetypes])
+  }, [enabled, graph, targetCars])
 
   // Zero-GC pooled rigid-body physics descriptors for nearby AI cars published into trafficBus
   const aiPhysPoolRef = useRef<VehiclePhysicsBody[]>([])
@@ -1110,6 +1170,9 @@ function OsmAiTrafficLayer({
   const carRefs = useRef<Array<Group | null>>([])
   const carWheelRefs = useRef<Array<Array<Mesh | null>>>([])
   const carOfficialWheelRefs = useRef<Array<ClonedOfficialWheelRef[] | null>>([])
+  const carOccGroupRefs = useRef<Array<Group | null>>([])
+  const carOccRefs = useRef<Array<Array<MountedVehicleOccupant | null>>>([])
+  const occTimeRef = useRef(0)
   const rngRef = useRef(seededRng(424242))
   const lastCenterRef = useRef<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
   const diagTimerRef = useRef(0)
@@ -1120,6 +1183,8 @@ function OsmAiTrafficLayer({
     carRefs.current.length = cars.length
     carWheelRefs.current.length = cars.length
     carOfficialWheelRefs.current.length = cars.length
+    carOccGroupRefs.current.length = cars.length
+    carOccRefs.current.length = cars.length
     aiPhysPoolRef.current.length = cars.length
     osmWorld.aiVehicles.length = cars.length
   }, [cars.length])
@@ -1152,6 +1217,7 @@ function OsmAiTrafficLayer({
     }
     try {
       const dt = Math.min(raw, 0.05)
+      occTimeRef.current += dt
       const px = osmWorld.playerX
       const pz = osmWorld.playerZ
       const rng = rngRef.current
@@ -1174,6 +1240,18 @@ function OsmAiTrafficLayer({
           if (dx * dx + dz * dz <= 95 * 95) {
             trafficBus.aiBodies.push(pb)
             trafficBus.spatialHash.insert(pb)
+          }
+        }
+      }
+      const cowBodies = (osmWorld as unknown as { cowBodies?: VehiclePhysicsBody[] }).cowBodies
+      if (cowBodies) {
+        for (let ci = 0; ci < cowBodies.length; ci++) {
+          const cb = cowBodies[ci]
+          const dx = cb.x - px
+          const dz = cb.z - pz
+          if (dx * dx + dz * dz <= 95 * 95) {
+            trafficBus.aiBodies.push(cb)
+            trafficBus.spatialHash.insert(cb)
           }
         }
       }
@@ -1409,6 +1487,51 @@ function OsmAiTrafficLayer({
               if (fwd > 0 && fwd < c.halfLength + pb.halfLength + 3.6 && lat < c.halfWidth + pb.halfWidth + 0.55) {
                 desired = Math.min(desired, fwd < c.halfLength + pb.halfLength + 1.5 ? 0 : 2.8)
                 if (!stoppedAtSignal && !c.isBus && dyn.kind !== 'truck') wantsOvertake = true
+              }
+            }
+          }
+
+          // Slow down & brake naturally for nearby brown cows near the carriageway
+          if (cowBodies && pDistSq < 130 * 130) {
+            for (let ci = 0; ci < cowBodies.length; ci++) {
+              const cb = cowBodies[ci]
+              const dx = cb.x - c.x
+              const dz = cb.z - c.z
+              if (dx * dx + dz * dz > 18 * 18) continue
+              const fwd = dx * fwdX + dz * fwdZ
+              const lat = Math.abs(dx * fwdZ - dz * fwdX)
+              if (fwd > 0 && fwd < c.halfLength + cb.halfLength + 4.8 && lat < c.halfWidth + cb.halfWidth + 1.1) {
+                desired = Math.min(desired, fwd < c.halfLength + cb.halfLength + 2.2 ? 0 : 2.1)
+                if (!stoppedAtSignal && !c.isBus && dyn.kind !== 'truck') wantsOvertake = true
+              }
+            }
+          }
+
+          // Android-friendly distance LOD & live steering/idle animation for seated NPC GLB occupants
+          const occGrp = carOccGroupRefs.current[i]
+          const showOcc = dist <= 135 && (dist < 22 || dotCam > -0.2 * dist)
+          if (occGrp) occGrp.visible = showOcc
+          if (showOcc) {
+            const occList = carOccRefs.current[i]
+            const shouldTick = dist <= 55 || (tickRef.current + i) % 3 === 0
+            if (occList && shouldTick) {
+              const slotKey = fleetRef.current[c.rigIndex]?.key
+              const effSpec = (slotKey ? slotOccSpecsRef.current.get(slotKey) : undefined) ?? c.spec
+              for (let oi = 0; oi < occList.length; oi++) {
+                const entry = occList[oi]
+                if (!entry) continue
+                updateSeatedNpcPose(entry.rig, {
+                  seat: entry.seat,
+                  steering: effSpec.steering,
+                  isOpenTwoWheeler: effSpec.isOpenTwoWheeler,
+                  interiorFloorY: effSpec.windowSpec.interiorFloorY,
+                  roofInnerY: effSpec.windowSpec.roofInnerY,
+                  timeSec: occTimeRef.current,
+                  seed: entry.seed,
+                  steerAngle: c.steerAngle,
+                  speedMps: c.speed,
+                  yawRate: c.yawRate,
+                })
               }
             }
           }
@@ -1701,7 +1824,8 @@ function OsmAiTrafficLayer({
         const officialTpl = slot?.officialKind ? officialTemplates[slot.officialKind] : undefined
         const glbRigReady = !!slot && !slot.officialKind && slot.glbLoaded && !!rig && rig.bodyParts.length > 0
         if (!slot || (!officialTpl && !glbRigReady)) return null
-        const hideOccupants = !!officialTpl && slot.officialKind === 'modern'
+        const slotSpec = slotOccSpecs.get(slot.key) ?? c.spec
+        const drvTpl = seatedNpcTemplates[c.driverOcc.charId]
         return (
           <group
             key={c.id}
@@ -1747,33 +1871,45 @@ function OsmAiTrafficLayer({
                 ))}
               </>
             )}
-            {!hideOccupants && (
-              <>
-                <SeatedHuman
-                  seat={c.spec.driverSeat}
-                  archIndex={c.driverArch}
-                  steerAngle={0}
-                  isBike={c.spec.isOpenTwoWheeler}
+            <group
+              name={`ai_occupants_${c.id}`}
+              ref={(el) => {
+                carOccGroupRefs.current[idx] = el
+              }}
+            >
+              {drvTpl && (
+                <NpcGlbSeatedOccupant
+                  template={drvTpl}
+                  variantIndex={c.driverOcc.variantIndex}
+                  seat={slotSpec.driverSeat}
+                  spec={slotSpec}
                   seed={c.seed}
-                  humanMat={humanMat}
+                  onReady={(entry) => {
+                    if (!carOccRefs.current[idx]) carOccRefs.current[idx] = []
+                    carOccRefs.current[idx][0] = entry
+                  }}
                 />
-                {c.paxArches.map((pa, pi) => {
-                  const seat = c.spec.passengerSeats[pi]
-                  if (!seat) return null
-                  return (
-                    <SeatedHuman
-                      key={seat.id}
-                      seat={seat}
-                      archIndex={pa}
-                      steerAngle={0}
-                      isBike={c.spec.isOpenTwoWheeler}
-                      seed={c.seed + pi * 17}
-                      humanMat={humanMat}
-                    />
-                  )
-                })}
-              </>
-            )}
+              )}
+              {c.paxOccs.map((po, pi) => {
+                const seat = slotSpec.passengerSeats[pi]
+                const paxTpl = seatedNpcTemplates[po.charId]
+                if (!seat || !paxTpl) return null
+                return (
+                  <NpcGlbSeatedOccupant
+                    key={seat.id}
+                    template={paxTpl}
+                    variantIndex={po.variantIndex}
+                    seat={seat}
+                    spec={slotSpec}
+                    seed={c.seed + (pi + 1) * 19}
+                    onReady={(entry) => {
+                      if (!carOccRefs.current[idx]) carOccRefs.current[idx] = []
+                      carOccRefs.current[idx][pi + 1] = entry
+                    }}
+                  />
+                )
+              })}
+            </group>
           </group>
         )
       })}
@@ -1781,13 +1917,80 @@ function OsmAiTrafficLayer({
   )
 }
 
+/** Pre-allocated scratch object for zero-GC per-frame NPC bone animation. */
+const _tmpNpcAnim: NpcAnimParams = {
+  state: 'standing',
+  speed: 0,
+  phase: 0,
+  turnRate: 0,
+  elapsed: 0,
+  seed: 0,
+  moveBlend: 0,
+  runBlend: 0,
+  talkBlend: 0,
+}
+
+function wrapAngleRad(a: number): number {
+  let d = a
+  while (d > Math.PI) d -= Math.PI * 2
+  while (d < -Math.PI) d += Math.PI * 2
+  return d
+}
+
 /**
- * Sidewalk, Bus-Stop Waiting & Crossing Pedestrian Layer (zero GLB dependencies).
+ * Lightweight GPU-skinned GLB character visual clone sharing template geometry/textures.
+ * Disposes only its own Skeleton instance on unmount (shared assets stay cached).
+ */
+function NpcGlbVisual({
+  template,
+  variantIndex,
+  scale,
+  onRigReady,
+}: {
+  template: NpcCharacterTemplate
+  variantIndex: number
+  scale: number
+  onRigReady: (rig: NpcRigInstance | null) => void
+}) {
+  const hostRef = useRef<Group | null>(null)
+  const shadowAssets = useMemo(() => getNpcContactShadowAssets(), [])
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const rig = instantiateNpcRig(template, variantIndex)
+    rig.root.scale.setScalar(scale)
+    host.add(rig.root)
+    onRigReady(rig)
+    return () => {
+      onRigReady(null)
+      host.remove(rig.root)
+      rig.dispose()
+    }
+  }, [template, variantIndex, scale, onRigReady])
+
+  return (
+    <group ref={hostRef}>
+      <mesh
+        geometry={shadowAssets.geometry}
+        material={shadowAssets.material}
+        position={[0, 0.016, 0]}
+        renderOrder={1}
+        frustumCulled={true}
+      />
+    </group>
+  )
+}
+
+/**
+ * Sidewalk, Bus-Stop Waiting & Crossing Pedestrian Layer
+ * Powered exclusively by the 6 real GLB character models in `/models/npcs/`
+ * (zero box/primitive placeholders; characters fade in progressively as GLBs finish loading).
  */
 function OsmPedestriansLayer({
   graph,
   npcDensity,
-  timeOfDay,
+  timeOfDay: _timeOfDay,
   pedPositionsRef,
 }: {
   graph: OsmRoadGraph
@@ -1795,10 +1998,31 @@ function OsmPedestriansLayer({
   timeOfDay: 'Morning' | 'Day' | 'Evening' | 'Night'
   pedPositionsRef: { current: Array<{ x: number; z: number }> }
 }) {
-  const humanMat = useMemo(() => getHumanMaterial(), [])
-  const archetypes = useMemo(() => getHumanArchetypes(), [])
-
   const maxPeds = Math.max(0, Math.min(32, Math.round(Number.isFinite(npcDensity) ? npcDensity : 16)))
+
+  // Progressive non-blocking global GLB loader for all 6 real NPC characters
+  const [npcTemplates, setNpcTemplates] = useState<Record<string, NpcCharacterTemplate>>(() => {
+    const initial: Record<string, NpcCharacterTemplate> = {}
+    for (const def of NPC_CHARACTER_DEFS) {
+      const cached = getLoadedNpcTemplate(def.id)
+      if (cached) initial[def.id] = cached
+    }
+    return initial
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    for (const def of NPC_CHARACTER_DEFS) {
+      if (npcTemplates[def.id]) continue
+      loadNpcTemplate(def).then((tpl) => {
+        if (cancelled || !tpl) return
+        setNpcTemplates((prev) => (prev[def.id] ? prev : { ...prev, [def.id]: tpl }))
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const peds = useMemo<OsmPed[]>(() => {
     if (graph.drivableEdgeIds.length === 0) return []
@@ -1808,8 +2032,34 @@ function OsmPedestriansLayer({
     const pz = osmWorld.playerZ
     const corridorEdges = findCorridorEdges(graph, px, pz, 12, false)
 
+    // Standing-rig characters look crispest inside static 3-person bus-stop queues
+    const standingDefs = NPC_CHARACTER_DEFS.filter((d) => d.poseType === 'standing')
+    // Non-repeating shuffled deck over all 6 unique characters for sidewalk diversity
+    const deck: number[] = []
+    let lastDeckIdx = -1
+    const drawNextCharIdx = (): number => {
+      if (deck.length === 0) {
+        for (let k = 0; k < NPC_CHARACTER_DEFS.length; k++) deck.push(k)
+        for (let k = deck.length - 1; k > 0; k--) {
+          const j = Math.floor(rng() * (k + 1))
+          const tmp = deck[k]
+          deck[k] = deck[j]
+          deck[j] = tmp
+        }
+        // Prevent duplicate back-to-back character across deck wraps
+        if (deck.length > 1 && deck[deck.length - 1] === lastDeckIdx) {
+          const tmp = deck[deck.length - 1]
+          deck[deck.length - 1] = deck[0]
+          deck[0] = tmp
+        }
+      }
+      const picked = deck.pop()!
+      lastDeckIdx = picked
+      return picked
+    }
+
     for (let i = 0; i < maxPeds; i++) {
-      // Reserve 9 pedestrians as realistic bus-stop waiting groups (3 clusters of 3!)
+      // Reserve 9 pedestrians as realistic bus-stop waiting groups (3 clusters of 3 distinct characters!)
       const isBusWaiter = i < 9 && corridorEdges.length > 0
       const clusterIdx = Math.floor(i / 3)
       const clusterSlot = i % 3
@@ -1829,69 +2079,106 @@ function OsmPedestriansLayer({
       if (!edge || !a || !b) continue
 
       const t = isBusWaiter
-        ? Math.min(0.82, Math.max(0.18, 0.35 + (clusterSlot - 1) * (1.2 / Math.max(8, edge.length))))
+        ? Math.min(0.82, Math.max(0.18, 0.35 + (clusterSlot - 1) * (1.25 / Math.max(8, edge.length))))
         : 0.06 + rng() * 0.88
       const sideSign: 1 | -1 = isBusWaiter ? 1 : rng() > 0.5 ? 1 : -1
       const off = edge.width * 0.5 + (isBusWaiter ? 1.25 : 1.05)
       const sidePos = sideSign * off
       const lx = Math.cos(edge.heading) * sidePos
       const lz = -Math.sin(edge.heading) * sidePos
-      const arch = archetypes[i % archetypes.length]
+
+      const def = isBusWaiter
+        ? standingDefs[(clusterSlot + clusterIdx) % standingDefs.length]
+        : NPC_CHARACTER_DEFS[drawNextCharIdx()]
+      const charIdx = Math.max(0, NPC_CHARACTER_DEFS.indexOf(def))
+
       const roll = rng()
       const state: PedBehavior = isBusWaiter
-        ? 'bus_stop'
-        : roll < 0.6
-          ? 'walking'
-          : roll < 0.69
-            ? 'running'
-            : roll < 0.8
-              ? 'standing'
-              : roll < 0.9
-                ? 'talking'
-                : 'crossing'
-      const baseSpeed = state === 'running' ? 2.6 + rng() * 0.6 : arch.walkSpeed * (0.85 + rng() * 0.35)
+        ? clusterSlot === 1
+          ? 'talking'
+          : 'bus_stop'
+        : def.preferMoving
+          ? roll < 0.72
+            ? 'walking'
+            : roll < 0.82 && def.poseType !== 'suitcase'
+              ? 'running'
+              : roll < 0.90
+                ? 'crossing'
+                : 'standing'
+          : roll < 0.58
+            ? 'walking'
+            : roll < 0.68
+              ? 'running'
+              : roll < 0.80
+                ? 'standing'
+                : roll < 0.90
+                  ? 'talking'
+                  : 'crossing'
+
+      const baseSpeed =
+        state === 'running'
+          ? 2.4 + rng() * 0.55
+          : def.walkSpeed * (0.86 + rng() * 0.28)
+      const initHeading = isBusWaiter
+        ? Math.atan2(-Math.cos(edge.heading) * sideSign, Math.sin(edge.heading) * sideSign)
+        : edge.heading
+      const isMovingInit = state === 'walking' || state === 'running' || state === 'crossing'
+      const scaleMul = def.baseScale * (0.94 + rng() * 0.11) // realistic height variation (±5.5%)
+
       out.push({
         id: i,
         edgeId: eid,
         t,
         dir: rng() > 0.5 ? 1 : -1,
         baseSpeed,
-        speed: state === 'standing' || state === 'talking' || state === 'bus_stop' ? 0 : baseSpeed,
+        speed: isMovingInit ? baseSpeed : 0,
         sideSign,
         sidePos,
         sideExtra: isBusWaiter ? 0 : (rng() - 0.5) * 0.4,
-        archIndex: i % archetypes.length,
+        archIndex: charIdx,
+        charId: def.id,
+        tintIdx: Math.floor(rng() * 3),
+        scaleMul,
         phase: rng() * Math.PI * 2,
         state,
         stateTimer: isBusWaiter ? 999 : 4 + rng() * 10,
         isBusWaiter,
+        moveBlend: isMovingInit ? 1 : 0,
+        runBlend: state === 'running' ? 1 : 0,
+        talkBlend: state === 'talking' ? 1 : 0,
+        turnRate: 0,
+        prevHeading: initHeading,
         x: a.x + (b.x - a.x) * t + lx,
         y: edge.y0 + (edge.y1 - edge.y0) * t + 0.16,
         z: a.z + (b.z - a.z) * t + lz,
-        heading: isBusWaiter
-          ? Math.atan2(-Math.cos(edge.heading) * sideSign, Math.sin(edge.heading) * sideSign)
-          : edge.heading,
+        heading: initHeading,
       })
     }
     osmWorld.trafficStats.pedCount = out.length
     osmWorld.trafficStats.busStopWaiters = out.filter((p) => p.isBusWaiter).length
     return out
-  }, [graph, maxPeds, archetypes])
+  }, [graph, maxPeds])
 
   const pedRefs = useRef<Array<Group | null>>([])
-  const pedBodyRefs = useRef<Array<Mesh | null>>([])
-  const pedLArmRefs = useRef<Array<Mesh | null>>([])
-  const pedRArmRefs = useRef<Array<Mesh | null>>([])
-  const pedLLegRefs = useRef<Array<Mesh | null>>([])
-  const pedRLegRefs = useRef<Array<Mesh | null>>([])
+  const pedRigsRef = useRef<Array<NpcRigInstance | null>>([])
   const rngRef = useRef(seededRng(717171))
   const lastPedCenterRef = useRef<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
   const pedDiagTimer = useRef(0)
   const pedTickRef = useRef(0)
 
+  // Stable callback cache so NpcGlbVisual never re-instantiates rigs on re-renders
+  const rigCallbacks = useMemo(
+    () =>
+      peds.map((_, idx) => (rig: NpcRigInstance | null) => {
+        pedRigsRef.current[idx] = rig
+      }),
+    [peds],
+  )
+
   useFrame(({ clock }, raw) => {
     try {
       const dt = Math.min(raw, 0.05)
+      if (dt <= 0) return
       pedTickRef.current++
       const pedTick = pedTickRef.current
       const elapsed = clock.elapsedTime
@@ -1929,7 +2216,7 @@ function OsmPedestriansLayer({
           if (ae0 && a0 && b0) {
             p.edgeId = nextEid
             p.t = p.isBusWaiter
-              ? Math.min(0.82, Math.max(0.18, 0.35 + ((i % 3) - 1) * (1.2 / Math.max(8, ae0.length))))
+              ? Math.min(0.82, Math.max(0.18, 0.35 + ((i % 3) - 1) * (1.25 / Math.max(8, ae0.length))))
               : 0.08 + rng() * 0.84
             const off0 = ae0.width * 0.5 + (p.isBusWaiter ? 1.25 : 1.05) + p.sideExtra
             p.sidePos = p.sideSign * off0
@@ -1942,8 +2229,17 @@ function OsmPedestriansLayer({
         if (!p.isBusWaiter) {
           p.stateTimer -= dt
           if (p.stateTimer <= 0) {
+            const def = NPC_CHARACTER_DEFS[p.archIndex]
             const roll = rng()
-            if (roll < 0.58) { p.state = 'walking'; p.stateTimer = 7 + rng() * 12 }
+            if (def && def.poseType === 'suitcase') {
+              if (roll < 0.72) { p.state = 'walking'; p.stateTimer = 8 + rng() * 12 }
+              else if (roll < 0.88) { p.state = 'standing'; p.stateTimer = 2.5 + rng() * 4.0 }
+              else {
+                p.state = 'crossing'
+                p.sideSign = p.sideSign === 1 ? -1 : 1
+                p.stateTimer = 6 + rng() * 5
+              }
+            } else if (roll < 0.58) { p.state = 'walking'; p.stateTimer = 7 + rng() * 12 }
             else if (roll < 0.68) { p.state = 'running'; p.stateTimer = 3.5 + rng() * 4.5 }
             else if (roll < 0.8) { p.state = 'standing'; p.stateTimer = 2.5 + rng() * 4.0 }
             else if (roll < 0.9) { p.state = 'talking'; p.stateTimer = 3.0 + rng() * 4.5 }
@@ -1965,7 +2261,7 @@ function OsmPedestriansLayer({
         }
         const nearVehicle = distPlayer < 7.5
         let targetSpeed =
-          p.state === 'walking' ? p.baseSpeed : p.state === 'running' ? Math.max(2.3, p.baseSpeed * 1.65) : 0
+          p.state === 'walking' ? p.baseSpeed : p.state === 'running' ? Math.max(2.25, p.baseSpeed * 1.6) : 0
         let dodgeExtra = 0
         if (nearVehicle && p.state !== 'crossing' && !p.isBusWaiter) {
           targetSpeed = 0.2
@@ -2005,7 +2301,8 @@ function OsmPedestriansLayer({
         const onRoadCrossing = Math.abs(p.sidePos) < ae.width * 0.48
         p.y = ae.y0 + (ae.y1 - ae.y0) * p.t + (onRoadCrossing ? 0.02 : 0.16)
         p.z = a.z + (b.z - a.z) * p.t + lz
-        p.heading = p.isBusWaiter
+
+        const desiredHeading = p.isBusWaiter
           ? Math.atan2(-Math.cos(ae.heading) * p.sideSign, Math.sin(ae.heading) * p.sideSign)
           : nearVehicle && !onRoadCrossing
             ? Math.atan2(px - p.x, pz - p.z)
@@ -2014,6 +2311,14 @@ function OsmPedestriansLayer({
               : p.dir === 1
                 ? ae.heading
                 : ae.heading + Math.PI
+
+        // Smooth natural turn interpolation (no instant 180° snaps at sidewalk ends!)
+        const hDiff = wrapAngleRad(desiredHeading - p.heading)
+        const turnStep = hDiff * Math.min(1, dt * 7.5)
+        p.prevHeading = p.heading
+        p.heading = wrapAngleRad(p.heading + turnStep)
+        const rawTurnRate = turnStep / dt
+        p.turnRate += (rawTurnRate - p.turnRate) * Math.min(1, dt * 6)
 
         // Zero-GC reuse of nearby pedestrian position slots (AI only checks peds <= 60m)
         if (distPlayer <= 60) {
@@ -2029,56 +2334,46 @@ function OsmPedestriansLayer({
         }
 
         const effectiveMoveSpeed = p.state === 'crossing' ? (nearVehicle ? 0.2 : 1.45) : p.speed
-        const strideRate = effectiveMoveSpeed > 0.15 ? effectiveMoveSpeed * 3.1 : 1.8
+        // Match stride cycle frequency directly to ground speed to prevent foot sliding
+        const strideRate = effectiveMoveSpeed > 0.12 ? effectiveMoveSpeed * 4.35 : 0.9
         p.phase += strideRate * dt
+
+        // Smooth state blends for tear-free pose transitions
+        const targetMove = Math.min(1, effectiveMoveSpeed / 1.15)
+        const targetRun = p.state === 'running' && effectiveMoveSpeed > 1.75 ? 1 : 0
+        const targetTalk = p.state === 'talking' && effectiveMoveSpeed < 0.25 ? 1 : 0
+        const bLerp = Math.min(1, dt * 6.5)
+        p.moveBlend += (targetMove - p.moveBlend) * bLerp
+        p.runBlend += (targetRun - p.runBlend) * bLerp
+        p.talkBlend += (targetTalk - p.talkBlend) * bLerp
 
         const pGrp = pedRefs.current[i]
         if (!pGrp) continue
-        const vis = !ae.isBridge && distPlayer <= 200
+        const rig = pedRigsRef.current[i]
+        const vis = !ae.isBridge && distPlayer <= 205 && !!rig
         pGrp.visible = vis
         if (!vis) continue
         pedVisCount++
         if (distPlayer <= 95) pedNearCount++
 
-        const movingAmp = Math.min(1, effectiveMoveSpeed / 1.5)
-        const isRun = p.state === 'running' && effectiveMoveSpeed > 1.8
-        const bob = Math.abs(Math.sin(p.phase)) * (isRun ? 0.065 : 0.032) * movingAmp
-
-        pGrp.position.set(p.x, p.y + bob, p.z)
+        // Shoes sit at local y = 0.0; hip drop & bounce are handled inside updateNpcRigPose
+        pGrp.position.set(p.x, p.y, p.z)
         pGrp.rotation.y = p.heading
 
-        // Skip distant limb posing beyond 55m (silhouettes remain fully visible!)
-        if (distPlayer > 55) continue
+        // Distance-based animation LOD (full bones <= 65m, throttled 65..95m, frozen > 95m)
+        if (distPlayer > 95) continue
+        if (distPlayer > 65 && ((i + pedTick) % 3) !== 0) continue
 
-        const legSwing = Math.sin(p.phase) * (isRun ? 0.72 : 0.48) * movingAmp
-        const armSwing = -Math.sin(p.phase) * (isRun ? 0.68 : 0.42) * movingAmp
-
-        const body = pedBodyRefs.current[i]
-        const la = pedLArmRefs.current[i]
-        const ra = pedRArmRefs.current[i]
-        const ll = pedLLegRefs.current[i]
-        const rl = pedRLegRefs.current[i]
-
-        if (body) {
-          body.rotation.x = isRun ? 0.14 : movingAmp * 0.04
-          body.rotation.y = p.state === 'talking' ? Math.sin(elapsed * 2.1 + p.id) * 0.16 : Math.sin(p.phase) * 0.04 * movingAmp
-        }
-        if (effectiveMoveSpeed > 0.18) {
-          if (ll) ll.rotation.x = legSwing
-          if (rl) rl.rotation.x = -legSwing
-          if (la) { la.rotation.x = armSwing; la.rotation.z = 0.08 }
-          if (ra) { ra.rotation.x = -armSwing; ra.rotation.z = -0.08 }
-        } else if (p.state === 'talking') {
-          if (ll) ll.rotation.x = 0
-          if (rl) rl.rotation.x = 0
-          if (la) { la.rotation.x = -0.5 + Math.sin(elapsed * 3.8 + p.id) * 0.25; la.rotation.z = 0.18 }
-          if (ra) { ra.rotation.x = -0.65 + Math.cos(elapsed * 3.2 + p.id) * 0.28; ra.rotation.z = -0.18 }
-        } else {
-          if (ll) ll.rotation.x = 0
-          if (rl) rl.rotation.x = 0
-          if (la) { la.rotation.x = Math.sin(elapsed * 1.4 + p.id) * 0.04; la.rotation.z = 0.06 }
-          if (ra) { ra.rotation.x = -Math.sin(elapsed * 1.4 + p.id) * 0.04; ra.rotation.z = -0.06 }
-        }
+        _tmpNpcAnim.state = p.state
+        _tmpNpcAnim.speed = effectiveMoveSpeed
+        _tmpNpcAnim.phase = p.phase
+        _tmpNpcAnim.turnRate = p.turnRate
+        _tmpNpcAnim.elapsed = elapsed
+        _tmpNpcAnim.seed = p.id * 1.37
+        _tmpNpcAnim.moveBlend = p.moveBlend
+        _tmpNpcAnim.runBlend = p.runBlend
+        _tmpNpcAnim.talkBlend = p.talkBlend
+        updateNpcRigPose(rig, _tmpNpcAnim)
       }
       posBuf.length = posWrite
 
@@ -2097,52 +2392,26 @@ function OsmPedestriansLayer({
   return (
     <group name="osm_ai_pedestrians">
       {peds.map((p, idx) => {
-        const arch = archetypes[p.archIndex % archetypes.length]
+        const tpl = npcTemplates[p.charId]
         return (
           <group
             key={p.id}
             position={[p.x, p.y, p.z]}
             rotation={[0, p.heading, 0]}
+            visible={!!tpl}
             frustumCulled={true}
             ref={(el) => {
               pedRefs.current[idx] = el
             }}
-            scale={arch.scale}
           >
-            <mesh
-              ref={(el) => { pedBodyRefs.current[idx] = el }}
-              geometry={arch.bodyGeo}
-              material={humanMat}
-              frustumCulled={true}
-            />
-            <mesh
-              ref={(el) => { pedLArmRefs.current[idx] = el }}
-              geometry={arch.leftArmGeo}
-              material={humanMat}
-              position={[-0.22, 1.24, 0]}
-              frustumCulled={true}
-            />
-            <mesh
-              ref={(el) => { pedRArmRefs.current[idx] = el }}
-              geometry={arch.rightArmGeo}
-              material={humanMat}
-              position={[0.22, 1.24, 0]}
-              frustumCulled={true}
-            />
-            <mesh
-              ref={(el) => { pedLLegRefs.current[idx] = el }}
-              geometry={arch.leftLegGeo}
-              material={humanMat}
-              position={[-0.1, 0.72, 0]}
-              frustumCulled={true}
-            />
-            <mesh
-              ref={(el) => { pedRLegRefs.current[idx] = el }}
-              geometry={arch.rightLegGeo}
-              material={humanMat}
-              position={[0.1, 0.72, 0]}
-              frustumCulled={true}
-            />
+            {tpl && (
+              <NpcGlbVisual
+                template={tpl}
+                variantIndex={p.tintIdx}
+                scale={p.scaleMul}
+                onRigReady={rigCallbacks[idx]}
+              />
+            )}
           </group>
         )
       })}
@@ -2625,6 +2894,16 @@ export function OsmTrafficAndPeds({
           pedPositionsRef={pedPositionsRef}
           sharedFleet={sharedFleet}
           officialTemplates={officialTemplates}
+        />
+      </LayerErrorBoundary>
+
+      <LayerErrorBoundary
+        name="BrownCows"
+        onError={(msg) => { console.warn('[BrownCows] Layer error:', msg) }}
+      >
+        <OsmCowNpcsLayer
+          graph={graph}
+          npcDensity={npcDensity}
         />
       </LayerErrorBoundary>
     </group>
