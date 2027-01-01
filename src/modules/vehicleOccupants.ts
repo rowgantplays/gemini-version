@@ -200,17 +200,17 @@ export function getVehicleOccupantSpec(
     }
   }
 
-  // ── Scooter (open step-through scooter.glb, scaled 2.02m, saddle y≈0.76..0.82) ──
+  // ── Scooter (open step-through scooter, saddle y≈0.75..0.82) ──
   if (vc === 'scooter') {
     const rider: SeatSlot = {
       id: 'driver',
       role: 'driver',
       x: 0,
       seatY: 0.76,
-      z: -0.18,
-      scale: 0.90,
+      z: -0.22,
+      scale: 0.92,
       doorSide: 1,
-      legSpread: 0.12,
+      legSpread: 0.1,
       torsoLean: 0.08,
     }
     const pillion: SeatSlot = {
@@ -218,8 +218,8 @@ export function getVehicleOccupantSpec(
       role: 'passenger',
       x: 0,
       seatY: 0.81,
-      z: -0.56,
-      scale: 0.88,
+      z: -0.58,
+      scale: 0.9,
       doorSide: 1,
       legSpread: 0.14,
       torsoLean: 0.06,
@@ -228,7 +228,7 @@ export function getVehicleOccupantSpec(
       vehicleClass: vc,
       isOpenTwoWheeler: true,
       showSteeringControl: false,
-      steering: { x: 0, y: 0.99, z: 0.34, radius: 0.27, tiltX: -0.15, isHandlebar: true },
+      steering: { x: 0, y: 0.98, z: 0.36, radius: 0.26, tiltX: -0.15, isHandlebar: true },
       driverSeat: rider,
       passengerSeats: [pillion],
       maxAiPassengers: 1,
@@ -243,48 +243,40 @@ export function getVehicleOccupantSpec(
         maxGlassLuma: 0,
         sideMinAbsX: 99,
         openSides: false,
-        interiorFloorY: 0.26,
+        interiorFloorY: 0.34,
         roofInnerY: 3.0,
       },
     }
   }
 
-  // ── Auto Rickshaw (auto.glb 2.75x1.51x1.79m & auto2.glb 2.75x1.50x2.03m) ──
+  // ── Auto Rickshaw (center-front handlebar driver + 3 rear bench seats, open sides) ──
   if (vc === 'auto') {
-    const isTallAuto2 = height >= 1.92
-    const roofInnerY = isTallAuto2 ? Math.min(height * 0.86, 1.76) : Math.min(height * 0.89, 1.58)
-    const seatY = isTallAuto2 ? 0.66 : 0.56
-    const drvScale = safeSeatedScale(isTallAuto2 ? 0.90 : 0.86, seatY, roofInnerY, false)
-    const paxScale = safeSeatedScale(isTallAuto2 ? 0.86 : 0.82, seatY + 0.02, roofInnerY, false)
+    const roofInnerY = height * 0.88 // ~1.78m on 2.03m auto
+    const seatY = 0.62
+    const drvScale = safeSeatedScale(0.92, seatY, roofInnerY, false)
+    const paxScale = safeSeatedScale(0.88, 0.64, roofInnerY, false)
     return {
       vehicleClass: vc,
       isOpenTwoWheeler: false,
       showSteeringControl: true,
-      steering: {
-        x: 0,
-        y: isTallAuto2 ? 1.04 : 0.94,
-        z: 0.64,
-        radius: 0.25,
-        tiltX: -0.25,
-        isHandlebar: true,
-      },
+      steering: { x: 0, y: 1.04, z: 0.68, radius: 0.24, tiltX: -0.25, isHandlebar: true },
       driverSeat: {
         id: 'driver',
         role: 'driver',
         x: 0,
         seatY,
-        z: isTallAuto2 ? 0.24 : 0.28,
+        z: 0.34,
         scale: drvScale,
         doorSide: 1,
         legSpread: 0.16,
-        torsoLean: 0.12,
+        torsoLean: 0.1,
       },
       passengerSeats: [
-        { id: 'pax_0', role: 'passenger', x: 0.34, seatY: seatY + 0.02, z: -0.44, scale: paxScale * 0.94, doorSide: 1, legSpread: 0.05, torsoLean: 0.02 },
-        { id: 'pax_1', role: 'passenger', x: -0.34, seatY: seatY + 0.02, z: -0.44, scale: paxScale * 0.94, doorSide: -1, legSpread: 0.05, torsoLean: 0.02 },
-        { id: 'pax_2', role: 'passenger', x: 0, seatY: seatY + 0.02, z: -0.52, scale: paxScale * 0.88, doorSide: 1, legSpread: 0.03, torsoLean: 0.02 },
+        { id: 'pax_0', role: 'passenger', x: 0.36, seatY: 0.63, z: -0.42, scale: paxScale * 0.9, doorSide: 1, legSpread: 0.04, torsoLean: 0 },
+        { id: 'pax_1', role: 'passenger', x: -0.36, seatY: 0.63, z: -0.42, scale: paxScale * 0.9, doorSide: -1, legSpread: 0.04, torsoLean: 0 },
+        { id: 'pax_2', role: 'passenger', x: 0, seatY: 0.63, z: -0.48, scale: paxScale * 0.82, doorSide: 1, legSpread: 0.02, torsoLean: 0 },
       ],
-      maxAiPassengers: 3,
+      maxAiPassengers: 2,
       windowSpec: {
         enabled: true,
         minY: height * 0.44,
@@ -296,7 +288,7 @@ export function getVehicleOccupantSpec(
         maxGlassLuma: 0.48,
         sideMinAbsX: width * 0.34,
         openSides: true,
-        interiorFloorY: isTallAuto2 ? 0.34 : 0.26,
+        interiorFloorY: 0.36,
         roofInnerY,
       },
     }
@@ -473,17 +465,16 @@ export function getVehicleOccupantSpec(
 
   // ── Cars, Taxis, Hatchbacks, Station Wagons, Police, Coupe & Modern Sedan ──
   const isLowCoupe = vc === 'coupe'
-  const isTaxi = vc === 'taxi'
   const isModern = vc === 'sedan' && height < 1.65
-  // Taxi/Police GLBs include roof signs/lightbars above cabin ceiling (~1.69m outer / ~1.52m inner)
-  const cabinRoofTop = isTaxi || vc === 'police' ? Math.min(height * 0.85, 1.66) : height * 0.9
-  const roofInnerY = Math.max(1.12, cabinRoofTop - 0.12)
-  const seatY = isLowCoupe ? 0.26 : isModern ? 0.34 : isTaxi ? 0.44 : 0.46
-  const drvScale = safeSeatedScale(isLowCoupe ? 0.72 : isModern ? 0.80 : isTaxi ? 0.82 : 0.88, seatY, roofInnerY, false)
+  // Taxi/Police GLBs include roof signs/lightbars above cabin ceiling (~1.72m)
+  const cabinRoofTop = vc === 'taxi' || vc === 'police' ? Math.min(height * 0.84, 1.72) : height * 0.9
+  const roofInnerY = Math.max(1.12, cabinRoofTop - 0.08)
+  const seatY = isLowCoupe ? 0.26 : isModern ? 0.34 : 0.46
+  const drvScale = safeSeatedScale(isLowCoupe ? 0.72 : isModern ? 0.8 : 0.88, seatY, roofInnerY, false)
   const paxScale = drvScale * 0.96
-  const seatX = isTaxi ? Math.min(0.44, width * 0.23) : Math.min(0.46, width * 0.23)
-  const frontZ = isTaxi ? length * 0.055 : length * 0.06
-  const rearZ = isTaxi ? -length * 0.165 : -length * 0.17
+  const seatX = Math.min(0.46, width * 0.23)
+  const frontZ = length * 0.06
+  const rearZ = -length * 0.17
 
   return {
     vehicleClass: vc,
@@ -506,14 +497,14 @@ export function getVehicleOccupantSpec(
       scale: drvScale,
       doorSide: -1,
       legSpread: 0.05,
-      torsoLean: 0.08,
+      torsoLean: 0.06,
     },
     passengerSeats: [
       { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: rearZ, scale: paxScale, doorSide: 1, legSpread: 0.04, torsoLean: 0 },
       { id: 'pax_1', role: 'passenger', x: -seatX, seatY, z: rearZ, scale: paxScale, doorSide: -1, legSpread: 0.04, torsoLean: 0 },
       { id: 'pax_2', role: 'passenger', x: seatX, seatY, z: frontZ, scale: paxScale, doorSide: 1, legSpread: 0.04, torsoLean: 0 },
     ],
-    maxAiPassengers: isLowCoupe ? 1 : isTaxi ? 3 : 2,
+    maxAiPassengers: isLowCoupe ? 1 : 2,
     windowSpec: {
       enabled: true,
       minY: isLowCoupe ? height * 0.5 : isModern ? height * 0.5 : height * 0.46,

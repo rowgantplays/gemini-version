@@ -27,23 +27,15 @@ import {
   type VehicleRig,
   type WheelSpec,
 } from '../../vehicleModels'
+import { getHumanArchetypes, getHumanMaterial } from '../../humanModels'
 import { BUS_ROUTES } from '../../jobsSystem'
 import {
+  computeSeatedPose,
   getVehicleOccupantSpec,
+  selectOccupantArchetypeIndex,
   type SeatSlot,
   type VehicleOccupantSpec,
 } from '../modules/vehicleOccupants'
-import {
-  SEATED_NPC_CHARACTER_DEFS,
-  assignUniqueVehicleOccupants,
-  getLoadedSeatedNpcTemplate,
-  instantiateSeatedNpcRig,
-  loadSeatedNpcTemplate,
-  updateSeatedNpcPose,
-  type SeatedNpcRigInstance,
-  type SeatedNpcTemplate,
-  type SeatedOccupantAssignment,
-} from '../modules/npcVehicleOccupantRig'
 import {
   getSignalAspectForHeading,
   pickNextOsmEdge,
@@ -121,8 +113,8 @@ interface AiCar {
   bounceVelR: number
   damage: number
   spec: VehicleOccupantSpec
-  driverOcc: SeatedOccupantAssignment
-  paxOccs: SeatedOccupantAssignment[]
+  driverArch: number
+  paxArches: number[]
   paxCount: number
   seed: number
   stuckSec: number
@@ -482,61 +474,69 @@ class LayerErrorBoundary extends Component<
   }
 }
 
-interface MountedVehicleOccupant {
-  rig: SeatedNpcRigInstance
-  seat: SeatSlot
-  seed: number
-}
-
-/**
- * Lightweight GPU-skinned real NPC GLB seated occupant mounted in vehicle-local coordinates.
- * Shares cached template geometries & PBR textures across all AI vehicles; disposes only
- * its own Skeleton instance on unmount. Zero primitive placeholder geometry.
- */
-function NpcGlbSeatedOccupant({
-  template,
-  variantIndex,
+function SeatedHuman({
   seat,
-  spec,
+  archIndex,
+  steerAngle,
+  isBike,
   seed,
-  onReady,
+  humanMat,
 }: {
-  template: SeatedNpcTemplate
-  variantIndex: number
   seat: SeatSlot
-  spec: VehicleOccupantSpec
+  archIndex: number
+  steerAngle: number
+  isBike: boolean
   seed: number
-  onReady: (entry: MountedVehicleOccupant | null) => void
+  humanMat: ReturnType<typeof getHumanMaterial>
 }) {
-  const hostRef = useRef<Group | null>(null)
+  const arch = useMemo(() => {
+    const all = getHumanArchetypes()
+    return all[Math.abs(archIndex) % all.length]
+  }, [archIndex])
 
-  useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
-    const rig = instantiateSeatedNpcRig(template, variantIndex)
-    // Apply exact initial seated pose immediately on mount so frame 1 is never T-posed
-    updateSeatedNpcPose(rig, {
-      seat,
-      steering: spec.steering,
-      isOpenTwoWheeler: spec.isOpenTwoWheeler,
-      interiorFloorY: spec.windowSpec.interiorFloorY,
-      roofInnerY: spec.windowSpec.roofInnerY,
-      timeSec: 0,
-      seed,
-      steerAngle: 0,
-      speedMps: 0,
-    })
-    host.add(rig.root)
-    const entry: MountedVehicleOccupant = { rig, seat, seed }
-    onReady(entry)
-    return () => {
-      onReady(null)
-      host.remove(rig.root)
-      rig.dispose()
-    }
-  }, [template, variantIndex, seat, spec, seed, onReady])
+  const pose = useMemo(
+    () => computeSeatedPose(seat, 0, seed, steerAngle, 6, isBike),
+    [seat, seed, steerAngle, isBike],
+  )
 
-  return <group ref={hostRef} />
+  return (
+    <group position={[seat.x, pose.originY, seat.z]} scale={seat.scale}>
+      <mesh
+        geometry={arch.bodyGeo}
+        material={humanMat}
+        rotation={[pose.torsoPitch, pose.torsoYaw, pose.torsoRoll]}
+        frustumCulled={false}
+      />
+      <mesh
+        geometry={arch.leftArmGeo}
+        material={humanMat}
+        position={[-0.22, 1.24, 0]}
+        rotation={[pose.leftArmX, 0, pose.leftArmZ]}
+        frustumCulled={false}
+      />
+      <mesh
+        geometry={arch.rightArmGeo}
+        material={humanMat}
+        position={[0.22, 1.24, 0]}
+        rotation={[pose.rightArmX, 0, pose.rightArmZ]}
+        frustumCulled={false}
+      />
+      <mesh
+        geometry={arch.leftLegGeo}
+        material={humanMat}
+        position={[-0.1, 0.72, 0]}
+        rotation={[pose.leftLegX, 0, pose.leftLegZ]}
+        frustumCulled={false}
+      />
+      <mesh
+        geometry={arch.rightLegGeo}
+        material={humanMat}
+        position={[0.1, 0.72, 0]}
+        rotation={[pose.rightLegX, 0, pose.rightLegZ]}
+        frustumCulled={false}
+      />
+    </group>
+  )
 }
 
 function createSolidVertexMat(): MeshStandardMaterial {
@@ -979,29 +979,8 @@ function OsmAiTrafficLayer({
   sharedFleet: TrafficFleetSlot[]
   officialTemplates: OfficialTemplateMap
 }) {
-  // Load real seated NPC GLB templates ONCE globally (shares GLB fetch & textures with pedestrians!)
-  const [seatedNpcTemplates, setSeatedNpcTemplates] = useState<Record<string, SeatedNpcTemplate>>(() => {
-    const init: Record<string, SeatedNpcTemplate> = {}
-    for (const def of SEATED_NPC_CHARACTER_DEFS) {
-      const cached = getLoadedSeatedNpcTemplate(def.id)
-      if (cached) init[def.id] = cached
-    }
-    return init
-  })
-
-  useEffect(() => {
-    let cancelled = false
-    for (const def of SEATED_NPC_CHARACTER_DEFS) {
-      if (seatedNpcTemplates[def.id]) continue
-      loadSeatedNpcTemplate(def).then((tpl) => {
-        if (cancelled || !tpl) return
-        setSeatedNpcTemplates((prev) => (prev[def.id] ? prev : { ...prev, [def.id]: tpl }))
-      })
-    }
-    return () => {
-      cancelled = true
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const humanMat = useMemo(() => getHumanMaterial(), [])
+  const archetypes = useMemo(() => getHumanArchetypes(), [])
 
   const fleet = sharedFleet
   const fleetRef = useRef<TrafficFleetSlot[]>(sharedFleet)
@@ -1012,27 +991,6 @@ function OsmAiTrafficLayer({
   useEffect(() => {
     officialTemplatesRef.current = officialTemplates
   }, [officialTemplates])
-
-  // Cache exact occupant specs per fleet slot using real official GLB dimensions once loaded
-  const slotOccSpecs = useMemo<Map<string, VehicleOccupantSpec>>(() => {
-    const map = new Map<string, VehicleOccupantSpec>()
-    for (const slot of sharedFleet) {
-      const officialTpl = slot.officialKind ? officialTemplates[slot.officialKind] : undefined
-      if (officialTpl) {
-        const [w, h, l] = officialTpl.rig.stats.dimensionsM
-        if (l > 0.5 && w > 0.3 && h > 0.5) {
-          map.set(slot.key, getVehicleOccupantSpec(slot.active.name, l, w, h))
-          continue
-        }
-      }
-      map.set(slot.key, getVehicleOccupantSpec(slot.active.name, slot.active.length, slot.active.width, slot.active.height))
-    }
-    return map
-  }, [sharedFleet, officialTemplates])
-  const slotOccSpecsRef = useRef<Map<string, VehicleOccupantSpec>>(slotOccSpecs)
-  useEffect(() => {
-    slotOccSpecsRef.current = slotOccSpecs
-  }, [slotOccSpecs])
 
   const targetCars = computeTargetTrafficCount(trafficDensity, timeOfDay)
   const spawnCounterRef = useRef(0)
@@ -1049,6 +1007,7 @@ function OsmAiTrafficLayer({
     const baseFleet = fleetRef.current
     if (baseFleet.length === 0) return []
     const rng = seededRng(202607)
+    const archRoles = archetypes.map((a) => a.role)
     const usedEdges = new Map<number, number>()
     const list: AiCar[] = []
 
@@ -1091,13 +1050,14 @@ function OsmAiTrafficLayer({
         spec.passengerSeats.length,
         isBus
           ? 2 + Math.floor(rng() * Math.max(1, spec.maxAiPassengers - 1))
-          : spec.vehicleClass === 'taxi'
-            ? 1 + Math.floor(rng() * Math.max(1, spec.maxAiPassengers))
-            : spec.maxAiPassengers > 0
-              ? Math.floor(rng() * (spec.maxAiPassengers + 1))
-              : 0,
+          : spec.maxAiPassengers > 0
+            ? Math.floor(rng() * (spec.maxAiPassengers + 1))
+            : 0,
       )
-      const occAssignments = assignUniqueVehicleOccupants(spec.vehicleClass, paxCount, i * 97 + 13)
+      const paxArches: number[] = []
+      for (let p = 0; p < paxCount; p++) {
+        paxArches.push(selectOccupantArchetypeIndex(spec.vehicleClass, 'passenger', archRoles, i * 11 + p + 3))
+      }
       const busRouteIdx = i % Math.max(1, BUS_ROUTES.length)
       const catForMass =
         spec.vehicleClass === 'scooter' || spec.vehicleClass === 'motorcycle'
@@ -1142,8 +1102,8 @@ function OsmAiTrafficLayer({
         bounceVelR: 0,
         damage: 0,
         spec,
-        driverOcc: occAssignments.driver,
-        paxOccs: occAssignments.passengers,
+        driverArch: selectOccupantArchetypeIndex(spec.vehicleClass, 'driver', archRoles, i * 7 + 1),
+        paxArches,
         paxCount,
         seed: i * 97 + 13,
         stuckSec: 0,
@@ -1161,7 +1121,7 @@ function OsmAiTrafficLayer({
     osmWorld.trafficStats.targetCount = targetCars
     osmWorld.trafficStats.status = list.length > 0 ? 'Active' : 'Error'
     return list
-  }, [enabled, graph, targetCars])
+  }, [enabled, graph, targetCars, archetypes])
 
   // Zero-GC pooled rigid-body physics descriptors for nearby AI cars published into trafficBus
   const aiPhysPoolRef = useRef<VehiclePhysicsBody[]>([])
@@ -1170,9 +1130,6 @@ function OsmAiTrafficLayer({
   const carRefs = useRef<Array<Group | null>>([])
   const carWheelRefs = useRef<Array<Array<Mesh | null>>>([])
   const carOfficialWheelRefs = useRef<Array<ClonedOfficialWheelRef[] | null>>([])
-  const carOccGroupRefs = useRef<Array<Group | null>>([])
-  const carOccRefs = useRef<Array<Array<MountedVehicleOccupant | null>>>([])
-  const occTimeRef = useRef(0)
   const rngRef = useRef(seededRng(424242))
   const lastCenterRef = useRef<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
   const diagTimerRef = useRef(0)
@@ -1183,8 +1140,6 @@ function OsmAiTrafficLayer({
     carRefs.current.length = cars.length
     carWheelRefs.current.length = cars.length
     carOfficialWheelRefs.current.length = cars.length
-    carOccGroupRefs.current.length = cars.length
-    carOccRefs.current.length = cars.length
     aiPhysPoolRef.current.length = cars.length
     osmWorld.aiVehicles.length = cars.length
   }, [cars.length])
@@ -1217,7 +1172,6 @@ function OsmAiTrafficLayer({
     }
     try {
       const dt = Math.min(raw, 0.05)
-      occTimeRef.current += dt
       const px = osmWorld.playerX
       const pz = osmWorld.playerZ
       const rng = rngRef.current
@@ -1503,35 +1457,6 @@ function OsmAiTrafficLayer({
               if (fwd > 0 && fwd < c.halfLength + cb.halfLength + 4.8 && lat < c.halfWidth + cb.halfWidth + 1.1) {
                 desired = Math.min(desired, fwd < c.halfLength + cb.halfLength + 2.2 ? 0 : 2.1)
                 if (!stoppedAtSignal && !c.isBus && dyn.kind !== 'truck') wantsOvertake = true
-              }
-            }
-          }
-
-          // Android-friendly distance LOD & live steering/idle animation for seated NPC GLB occupants
-          const occGrp = carOccGroupRefs.current[i]
-          const showOcc = dist <= 135 && (dist < 22 || dotCam > -0.2 * dist)
-          if (occGrp) occGrp.visible = showOcc
-          if (showOcc) {
-            const occList = carOccRefs.current[i]
-            const shouldTick = dist <= 55 || (tickRef.current + i) % 3 === 0
-            if (occList && shouldTick) {
-              const slotKey = fleetRef.current[c.rigIndex]?.key
-              const effSpec = (slotKey ? slotOccSpecsRef.current.get(slotKey) : undefined) ?? c.spec
-              for (let oi = 0; oi < occList.length; oi++) {
-                const entry = occList[oi]
-                if (!entry) continue
-                updateSeatedNpcPose(entry.rig, {
-                  seat: entry.seat,
-                  steering: effSpec.steering,
-                  isOpenTwoWheeler: effSpec.isOpenTwoWheeler,
-                  interiorFloorY: effSpec.windowSpec.interiorFloorY,
-                  roofInnerY: effSpec.windowSpec.roofInnerY,
-                  timeSec: occTimeRef.current,
-                  seed: entry.seed,
-                  steerAngle: c.steerAngle,
-                  speedMps: c.speed,
-                  yawRate: c.yawRate,
-                })
               }
             }
           }
@@ -1824,8 +1749,7 @@ function OsmAiTrafficLayer({
         const officialTpl = slot?.officialKind ? officialTemplates[slot.officialKind] : undefined
         const glbRigReady = !!slot && !slot.officialKind && slot.glbLoaded && !!rig && rig.bodyParts.length > 0
         if (!slot || (!officialTpl && !glbRigReady)) return null
-        const slotSpec = slotOccSpecs.get(slot.key) ?? c.spec
-        const drvTpl = seatedNpcTemplates[c.driverOcc.charId]
+        const hideOccupants = !!officialTpl && slot.officialKind === 'modern'
         return (
           <group
             key={c.id}
@@ -1871,45 +1795,33 @@ function OsmAiTrafficLayer({
                 ))}
               </>
             )}
-            <group
-              name={`ai_occupants_${c.id}`}
-              ref={(el) => {
-                carOccGroupRefs.current[idx] = el
-              }}
-            >
-              {drvTpl && (
-                <NpcGlbSeatedOccupant
-                  template={drvTpl}
-                  variantIndex={c.driverOcc.variantIndex}
-                  seat={slotSpec.driverSeat}
-                  spec={slotSpec}
+            {!hideOccupants && (
+              <>
+                <SeatedHuman
+                  seat={c.spec.driverSeat}
+                  archIndex={c.driverArch}
+                  steerAngle={0}
+                  isBike={c.spec.isOpenTwoWheeler}
                   seed={c.seed}
-                  onReady={(entry) => {
-                    if (!carOccRefs.current[idx]) carOccRefs.current[idx] = []
-                    carOccRefs.current[idx][0] = entry
-                  }}
+                  humanMat={humanMat}
                 />
-              )}
-              {c.paxOccs.map((po, pi) => {
-                const seat = slotSpec.passengerSeats[pi]
-                const paxTpl = seatedNpcTemplates[po.charId]
-                if (!seat || !paxTpl) return null
-                return (
-                  <NpcGlbSeatedOccupant
-                    key={seat.id}
-                    template={paxTpl}
-                    variantIndex={po.variantIndex}
-                    seat={seat}
-                    spec={slotSpec}
-                    seed={c.seed + (pi + 1) * 19}
-                    onReady={(entry) => {
-                      if (!carOccRefs.current[idx]) carOccRefs.current[idx] = []
-                      carOccRefs.current[idx][pi + 1] = entry
-                    }}
-                  />
-                )
-              })}
-            </group>
+                {c.paxArches.map((pa, pi) => {
+                  const seat = c.spec.passengerSeats[pi]
+                  if (!seat) return null
+                  return (
+                    <SeatedHuman
+                      key={seat.id}
+                      seat={seat}
+                      archIndex={pa}
+                      steerAngle={0}
+                      isBike={c.spec.isOpenTwoWheeler}
+                      seed={c.seed + pi * 17}
+                      humanMat={humanMat}
+                    />
+                  )
+                })}
+              </>
+            )}
           </group>
         )
       })}

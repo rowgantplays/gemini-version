@@ -43,18 +43,12 @@ import {
 import { evaluateOsmSignal, type OsmRoadGraph } from '../modules/bengaluruRoadGraph'
 import { osmWorld } from '../modules/osmWorldState'
 import {
+  buildBengaluruSidewalkTexture,
   isMobileEnv,
   loadEnvAssetPack,
   type LoadedEnvAssetPack,
   type NormalizedAssetMesh,
 } from '../modules/envAssetLibrary'
-import {
-  buildBengaluruCityMaterials,
-  classifyBengaluruBuilding,
-  loadBengaluruPbrPack,
-  pickBuildingTint,
-  type BengaluruPbrPack,
-} from '../modules/bengaluruPbrLibrary'
 import type { Time } from '../../world'
 
 // Pre-allocated scratch helpers (zero GC inside useFrame)
@@ -245,8 +239,6 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
     x3: number, y3: number, z3: number,
     len = 1,
     wid = 1,
-    tileM = 3.0,
-    flipV = false,
   ) => {
     // Two CCW triangles facing +Y
     pos.push(
@@ -257,13 +249,9 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
       nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0)
     }
     if (uv) {
-      // Exact world-meter UV scaling matched to real CC0 photoscan dimensions
-      const uLen = len / tileM
-      const vWid = wid / tileM
-      const va = flipV ? vWid : 0
-      const vb = flipV ? 0 : vWid
-      // Note: x0/x2 are edge 0 (v=va), x1/x3 are edge 1 (v=vb)
-      uv.push(0, va, uLen, va, 0, vb, 0, vb, uLen, va, uLen, vb)
+      const uLen = len * 0.14
+      const vWid = wid * 0.14
+      uv.push(0, 0, uLen, 0, 0, vWid, 0, vWid, uLen, 0, uLen, vWid)
     }
   }
 
@@ -285,14 +273,14 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
     const y0 = seg.elev0 + (seg.road.b === 1 ? 0.08 : 0)
     const y1 = seg.elev1 + (seg.road.b === 1 ? 0.08 : 0)
 
-    // Main asphalt ribbon (3.0m real-world tile matches Poly Haven asphalt_02)
+    // Main asphalt ribbon
     pushQuad(
       roadPos, roadNrm, roadUv,
       seg.ax - rx * hw, y0, seg.az - rz * hw,
       seg.ax + rx * hw, y0, seg.az + rz * hw,
       seg.bx - rx * hw, y1, seg.bz - rz * hw,
       seg.bx + rx * hw, y1, seg.bz + rz * hw,
-      len, seg.road.w, 3.0, false,
+      len, seg.road.w,
     )
 
     if (!isNear) continue
@@ -301,23 +289,23 @@ function buildChunkRoadGeometries(segs: OsmRoadSegRef[], isNear: boolean) {
     if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary' || seg.road.b === 1) {
       const cw = seg.road.b === 1 ? 0.75 : 1.55
       const cyOff = seg.road.b === 1 ? 0.65 : SIDEWALK_TOP_Y - ROAD_SURFACE_Y
-      // Left curb/parapet (flipV=true puts v=0 along inner road-facing kerb edge)
+      // Left curb/parapet
       pushQuad(
         curbPos, curbNrm, curbUv,
         seg.ax - rx * (hw + cw), y0 + cyOff, seg.az - rz * (hw + cw),
         seg.ax - rx * hw, y0 + cyOff, seg.az - rz * hw,
         seg.bx - rx * (hw + cw), y1 + cyOff, seg.bz - rz * (hw + cw),
         seg.bx - rx * hw, y1 + cyOff, seg.bz - rz * hw,
-        len, cw, 1.8, true,
+        len, cw * 2,
       )
-      // Right curb/parapet (v=0 already lies on inner road-facing kerb edge)
+      // Right curb/parapet
       pushQuad(
         curbPos, curbNrm, curbUv,
         seg.ax + rx * hw, y0 + cyOff, seg.az + rz * hw,
         seg.ax + rx * (hw + cw), y0 + cyOff, seg.az + rz * (hw + cw),
         seg.bx + rx * hw, y1 + cyOff, seg.bz + rz * hw,
         seg.bx + rx * (hw + cw), y1 + cyOff, seg.bz + rz * (hw + cw),
-        len, cw, 1.8, false,
+        len, cw * 2,
       )
 
       // Concrete bridge deck underside & pillars
@@ -506,7 +494,7 @@ function buildPolyBatchGeometry(
         const wz = -pAttr.getY(vi)
         positions.push(wx, yLevel, wz)
         normals.push(0, 1, 0)
-        uvs.push(wx * 0.16, wz * 0.16)
+        uvs.push(wx * 0.08, wz * 0.08)
       }
     } else {
       for (let j = 0; j < pAttr.count; j++) {
@@ -514,7 +502,7 @@ function buildPolyBatchGeometry(
         const wz = -pAttr.getY(j)
         positions.push(wx, yLevel, wz)
         normals.push(0, 1, 0)
-        uvs.push(wx * 0.16, wz * 0.16)
+        uvs.push(wx * 0.08, wz * 0.08)
       }
     }
     sg.dispose()
@@ -594,9 +582,7 @@ function OsmChunkMesh({
   curbMat,
   stripeMat,
   yellowMat,
-  resMat,
-  commMat,
-  officeMat,
+  bldgMat,
   roofMat,
   parkMat,
   waterMat,
@@ -615,9 +601,7 @@ function OsmChunkMesh({
   curbMat: MeshStandardMaterial
   stripeMat: MeshBasicMaterial
   yellowMat: MeshBasicMaterial
-  resMat: MeshStandardMaterial
-  commMat: MeshStandardMaterial
-  officeMat: MeshStandardMaterial
+  bldgMat: MeshStandardMaterial
   roofMat: MeshStandardMaterial
   parkMat: MeshStandardMaterial
   waterMat: MeshStandardMaterial
@@ -627,9 +611,7 @@ function OsmChunkMesh({
   lampPoleMat: MeshStandardMaterial
   lampHeadMat: MeshStandardMaterial
 }) {
-  const resRef = useRef<InstancedMesh>(null)
-  const commRef = useRef<InstancedMesh>(null)
-  const officeRef = useRef<InstancedMesh>(null)
+  const bldgRef = useRef<InstancedMesh>(null)
   const roofRef = useRef<InstancedMesh>(null)
   const trunkRef = useRef<InstancedMesh>(null)
   const canopyRef = useRef<InstancedMesh>(null)
@@ -655,26 +637,21 @@ function OsmChunkMesh({
     }
   }, [geos])
 
-  // Preserve 100% of original city building geometry & hierarchy:
-  //   - Restore compact low/mid-rise CC0 Kenney GLB houses (house_a..k.glb) on their exact original footprints & materials
-  //   - Partition remaining multi-story towerIndices across 3 pure-PBR MeshStandardMaterial Indian architectural styles
-  // Total rendered buildings ALWAYS equals chunk.buildings.length (0 deleted, 0 hidden).
-  const { resIndices, commIndices, officeIndices, towerRoofIndices, houseBuckets } = useMemo(() => {
+  // Split OSM buildings into compact residential CC0 Kenney GLBs (near chunks) + multi-story towers
+  const { towerIndices, houseBuckets } = useMemo(() => {
     const cc0Count = isNear && envPack ? envPack.buildings.length : 0
-    const res: number[] = []
-    const comm: number[] = []
-    const office: number[] = []
     const towers: number[] = []
     const buckets: InstancedItem[][] = cc0Count > 0 ? Array.from({ length: cc0Count }, () => []) : []
     const bldgs = index.data.buildings
     const list = chunk.buildings
     for (let i = 0; i < list.length; i++) {
       const bi = list[i]
-      const [bx, bz, bw, bd, ang, h, minH, colour] = bldgs[bi]
+      const [bx, bz, bw, bd, ang, h, minH] = bldgs[bi]
       const wallH = Math.max(3.5, h - minH)
       const maxDim = Math.max(bw, bd)
       const minDim = Math.max(0.1, Math.min(bw, bd))
       const aspect = maxDim / minDim
+      // Use real CC0 Kenney residential GLBs on compact low/mid-rise footprints; keep towers for IT/commercial blocks
       if (cc0Count > 0 && wallH <= 14.5 && maxDim <= 24 && minDim >= 5.5 && aspect <= 2.15) {
         const vIdx = Math.abs(Math.floor(hash2(bx * 0.7, bz * 0.9) * cc0Count)) % cc0Count
         buckets[vIdx].push({
@@ -688,19 +665,9 @@ function OsmChunkMesh({
         })
       } else {
         towers.push(bi)
-        const kind = classifyBengaluruBuilding(bx, bz, bw, bd, wallH, colour)
-        if (kind === 'office') office.push(bi)
-        else if (kind === 'commercial') comm.push(bi)
-        else res.push(bi)
       }
     }
-    return {
-      resIndices: res,
-      commIndices: comm,
-      officeIndices: office,
-      towerRoofIndices: towers,
-      houseBuckets: buckets,
-    }
+    return { towerIndices: towers, houseBuckets: buckets }
   }, [chunk.buildings, index.data.buildings, isNear, envPack])
 
   // Populate deterministic real park trees, bushes & grass inside real OSM park polygons (Near chunks only)
@@ -772,50 +739,44 @@ function OsmChunkMesh({
     return { lamps, pillars, signs, planters, barriers, cones }
   }, [geos.lamps, geos.pillars, geos.signs, geos.planters, geos.barriers, geos.cones])
 
-  // Populate all 3 Bengaluru architectural InstancedMesh buckets + shared concrete rooftops
+  // Populate instanced tower buildings & roof trims (fallback for all buildings before CC0 load)
   useEffect(() => {
-    const bldgs = index.data.buildings
-    const fillBucket = (
-      mesh: InstancedMesh | null,
-      indices: number[],
-      kind: 'residential' | 'commercial' | 'office',
-    ) => {
-      if (!mesh || indices.length === 0) return
-      for (let i = 0; i < indices.length; i++) {
-        const [bx, bz, bw, bd, ang, h, minH, colour] = bldgs[indices[i]]
-        const wallH = Math.max(3.5, h - minH)
-        _tmpObj.position.set(bx, minH + wallH * 0.5, bz)
-        _tmpObj.rotation.set(0, -ang, 0)
-        _tmpObj.scale.set(bw, wallH, bd)
-        _tmpObj.updateMatrix()
-        mesh.setMatrixAt(i, _tmpObj.matrix)
-        pickBuildingTint(kind, bx, bz, colour, _tmpCol)
-        mesh.setColorAt(i, _tmpCol)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-      mesh.computeBoundingSphere()
-    }
-
-    fillBucket(resRef.current, resIndices, 'residential')
-    fillBucket(commRef.current, commIndices, 'commercial')
-    fillBucket(officeRef.current, officeIndices, 'office')
-
+    const bm = bldgRef.current
     const rm = roofRef.current
-    if (rm && towerRoofIndices.length > 0) {
-      for (let i = 0; i < towerRoofIndices.length; i++) {
-        const [bx, bz, bw, bd, ang, h, minH] = bldgs[towerRoofIndices[i]]
-        const wallH = Math.max(3.5, h - minH)
-        _tmpObj.position.set(bx, minH + wallH + 0.22, bz)
-        _tmpObj.rotation.set(0, -ang, 0)
-        _tmpObj.scale.set(bw, 1, bd)
-        _tmpObj.updateMatrix()
-        rm.setMatrixAt(i, _tmpObj.matrix)
+    if (!bm || !rm || towerIndices.length === 0) return
+    const bldgs = index.data.buildings
+    for (let i = 0; i < towerIndices.length; i++) {
+      const b = bldgs[towerIndices[i]]
+      const [bx, bz, bw, bd, ang, h, minH, colour] = b
+      const wallH = Math.max(3.5, h - minH)
+      _tmpObj.position.set(bx, minH + wallH * 0.5, bz)
+      _tmpObj.rotation.set(0, -ang, 0)
+      _tmpObj.scale.set(bw, wallH, bd)
+      _tmpObj.updateMatrix()
+      bm.setMatrixAt(i, _tmpObj.matrix)
+
+      // Roof cap
+      _tmpObj.position.set(bx, minH + wallH + 0.22, bz)
+      _tmpObj.scale.set(bw, 1, bd)
+      _tmpObj.updateMatrix()
+      rm.setMatrixAt(i, _tmpObj.matrix)
+
+      if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
+        _tmpCol.set(colour)
+      } else {
+        const pal = BLDG_PALETTE[Math.abs(Math.floor(bx * 0.37 + bz * 0.71)) % BLDG_PALETTE.length]
+        _tmpCol.set(pal)
+        const v = 0.9 + hash2(bx, bz) * 0.18
+        _tmpCol.multiplyScalar(v)
       }
-      rm.instanceMatrix.needsUpdate = true
-      rm.computeBoundingSphere()
+      bm.setColorAt(i, _tmpCol)
     }
-  }, [resIndices, commIndices, officeIndices, towerRoofIndices, index.data.buildings])
+    bm.instanceMatrix.needsUpdate = true
+    if (bm.instanceColor) bm.instanceColor.needsUpdate = true
+    bm.computeBoundingSphere()
+    rm.instanceMatrix.needsUpdate = true
+    rm.computeBoundingSphere()
+  }, [towerIndices, index.data.buildings])
 
   const useCc0Trees = Boolean(envPack?.treeLarge && envPack?.treeSmall)
   const useCc0Lamps = Boolean(envPack?.lightCurved)
@@ -906,43 +867,25 @@ function OsmChunkMesh({
       {isNear && geos.stripeGeo && <mesh geometry={geos.stripeGeo} material={stripeMat} />}
       {isNear && geos.yellowGeo && <mesh geometry={geos.yellowGeo} material={yellowMat} />}
 
-      {/* Multi-story Bengaluru Architectural Towers (pure MeshStandardMaterial + 2K CC0 PBR) */}
-      {resIndices.length > 0 && (
-        <instancedMesh
-          key={'res-' + resIndices.length}
-          ref={resRef}
-          args={[_bldgUnitGeo, resMat, resIndices.length]}
-          castShadow={false}
-          receiveShadow={isNear}
-        />
-      )}
-      {commIndices.length > 0 && (
-        <instancedMesh
-          key={'com-' + commIndices.length}
-          ref={commRef}
-          args={[_bldgUnitGeo, commMat, commIndices.length]}
-          castShadow={false}
-          receiveShadow={isNear}
-        />
-      )}
-      {officeIndices.length > 0 && (
-        <instancedMesh
-          key={'off-' + officeIndices.length}
-          ref={officeRef}
-          args={[_bldgUnitGeo, officeMat, officeIndices.length]}
-          castShadow={false}
-          receiveShadow={isNear}
-        />
-      )}
-      {towerRoofIndices.length > 0 && (
-        <instancedMesh
-          key={'rf-' + towerRoofIndices.length}
-          ref={roofRef}
-          args={[_roofUnitGeo, roofMat, towerRoofIndices.length]}
-        />
+      {/* Multi-story commercial / IT-park towers (plus fallback for residential before CC0 GLBs load) */}
+      {towerIndices.length > 0 && (
+        <>
+          <instancedMesh
+            key={'tw-' + towerIndices.length}
+            ref={bldgRef}
+            args={[_bldgUnitGeo, bldgMat, towerIndices.length]}
+            castShadow={false}
+            receiveShadow={isNear}
+          />
+          <instancedMesh
+            key={'rf-' + towerIndices.length}
+            ref={roofRef}
+            args={[_roofUnitGeo, roofMat, towerIndices.length]}
+          />
+        </>
       )}
 
-      {/* Restored original CC0 Kenney City Kit residential buildings (original geometry & atlas materials) */}
+      {/* Real CC0 Kenney City Kit Suburban residential buildings fitted onto real OSM footprints */}
       {isNear && envPack && houseBuckets.map((items, vIdx) => (
         <StaticGlbInstanced
           key={envPack.buildings[vIdx].id + '-' + items.length}
@@ -1201,39 +1144,86 @@ export function BengaluruOsmWorld({
   const night = time === 'Night' || time === 'Evening'
   const [streamCenter, setStreamCenter] = useState<[number, number]>([osmWorld.playerX, osmWorld.playerZ])
   const [envPack, setEnvPack] = useState<LoadedEnvAssetPack | null>(null)
-  const [pbrPack, setPbrPack] = useState<BengaluruPbrPack | null>(null)
   const isMobile = useMemo(() => isMobileEnv(), [])
   const timerRef = useRef(0)
 
-  // Async load CC0 GLB props/vegetation + verified CC0 2K PBR city texture pack
+  // Async load CC0 GitHub environment assets (buildings, vegetation, road props, ambientCG PBR textures).
+  // Instant procedural fallbacks stay active until loaded or if any external URL fails.
   useEffect(() => {
     let active = true
     loadEnvAssetPack().then((pack) => {
       if (active) setEnvPack(pack)
-    })
-    loadBengaluruPbrPack().then((pack) => {
-      if (active) setPbrPack(pack)
     })
     return () => {
       active = false
     }
   }, [])
 
-  // Instant procedural fallbacks stay visible on frame 1 until 2K PBR textures arrive
-  const fallbackFacadeTex = useMemo(() => createBuildingFacadeTexture(night), [night])
+  // Shared PBR materials across all streamed chunks (minimum draw calls!)
+  const facadeTex = useMemo(() => createBuildingFacadeTexture(night), [night])
   const fallbackAsphaltTex = useMemo(() => createAsphaltTileTexture(), [])
   const fallbackSidewalkTex = useMemo(() => createSidewalkTileTexture(), [])
+  const cc0SidewalkTex = useMemo(
+    () => buildBengaluruSidewalkTexture(envPack?.textures.concreteColor ?? null),
+    [envPack],
+  )
+  const groundTex = envPack?.textures.groundColor ?? null
 
-  const matsPack = useMemo(() => {
-    const pbrMats = buildBengaluruCityMaterials(pbrPack, {
-      night,
-      fallbackFacadeTex,
-      fallbackAsphaltTex,
-      fallbackSidewalkTex,
+  useEffect(() => {
+    if (groundTex) {
+      groundTex.repeat.set(160, 160)
+      groundTex.needsUpdate = true
+    }
+  }, [groundTex])
+
+  useEffect(() => () => cc0SidewalkTex?.dispose(), [cc0SidewalkTex])
+
+  const asphaltTex = envPack?.textures.asphaltColor ?? fallbackAsphaltTex
+  const asphaltRoughTex = envPack?.textures.asphaltRoughness ?? null
+  const sidewalkTex = cc0SidewalkTex ?? fallbackSidewalkTex
+  const parkGrassTex = envPack?.textures.grassColor ?? null
+
+  const mats = useMemo(() => {
+    const roadMat = new MeshStandardMaterial({
+      color: night ? '#6b7280' : envPack?.textures.asphaltColor ? '#a6abb0' : '#c6cbd1',
+      map: asphaltTex,
+      roughnessMap: asphaltRoughTex,
+      roughness: night ? 0.54 : asphaltRoughTex ? 0.92 : 0.84,
+      metalness: 0.05,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     })
-    const { ownedTextures, ...sharedPbrMats } = pbrMats
+    const curbMat = new MeshStandardMaterial({
+      color: night ? '#7b828b' : '#ded9ce',
+      map: sidewalkTex,
+      roughness: 0.88,
+      metalness: 0.0,
+      side: DoubleSide,
+    })
     const stripeMat = new MeshBasicMaterial({ color: '#e5e7eb', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
     const yellowMat = new MeshBasicMaterial({ color: '#f5b82e', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+    const bldgMat = new MeshStandardMaterial({
+      color: '#ffffff',
+      map: facadeTex,
+      roughness: night ? 0.55 : 0.72,
+      metalness: 0.14,
+      emissive: night ? '#3b2e19' : '#000000',
+      emissiveMap: night ? facadeTex : null,
+      emissiveIntensity: night ? 0.55 : 0,
+    })
+    const roofMat = new MeshStandardMaterial({
+      color: night ? '#272c35' : '#646b70',
+      roughness: 0.9,
+      metalness: 0.05,
+    })
+    const parkMat = new MeshStandardMaterial({
+      color: night ? '#3e5e46' : parkGrassTex ? '#c8d6bd' : '#3d7042',
+      map: parkGrassTex,
+      roughness: 0.95,
+      metalness: 0.0,
+      side: DoubleSide,
+    })
     const waterMat = new MeshStandardMaterial({
       color: night ? '#0e3652' : '#1b7699',
       roughness: 0.14,
@@ -1242,6 +1232,7 @@ export function BengaluruOsmWorld({
     })
     const trunkMat = new MeshStandardMaterial({ color: '#5c4033', roughness: 0.95 })
     const canopyMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 })
+    const pillarMat = new MeshStandardMaterial({ color: '#78716c', roughness: 0.86 })
     const lampPoleMat = new MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.7 })
     const lampHeadMat = new MeshStandardMaterial({
       color: night ? '#fff3c4' : '#cbd5e1',
@@ -1250,36 +1241,19 @@ export function BengaluruOsmWorld({
       roughness: 0.3,
     })
     return {
-      ownedTextures,
-      mats: {
-        ...sharedPbrMats,
-        stripeMat,
-        yellowMat,
-        waterMat,
-        trunkMat,
-        canopyMat,
-        lampPoleMat,
-        lampHeadMat,
-      },
+      roadMat, curbMat, stripeMat, yellowMat, bldgMat, roofMat,
+      parkMat, waterMat, trunkMat, canopyMat, pillarMat, lampPoleMat, lampHeadMat,
     }
-  }, [pbrPack, night, fallbackFacadeTex, fallbackAsphaltTex, fallbackSidewalkTex])
-
-  const mats = matsPack.mats
+  }, [facadeTex, asphaltTex, asphaltRoughTex, sidewalkTex, parkGrassTex, envPack, night])
 
   useEffect(() => {
     return () => {
-      Object.values(matsPack.mats).forEach((m) => m.dispose())
-      matsPack.ownedTextures.forEach((t) => t.dispose())
-    }
-  }, [matsPack])
-
-  useEffect(() => {
-    return () => {
-      fallbackFacadeTex.dispose()
+      facadeTex.dispose()
       fallbackAsphaltTex.dispose()
       fallbackSidewalkTex.dispose()
+      Object.values(mats).forEach((m) => m.dispose())
     }
-  }, [fallbackFacadeTex, fallbackAsphaltTex, fallbackSidewalkTex])
+  }, [facadeTex, fallbackAsphaltTex, fallbackSidewalkTex, mats])
 
   // Stream chunks smoothly around player/camera every ~0.6s
   useFrame((_, raw) => {
@@ -1317,14 +1291,20 @@ export function BengaluruOsmWorld({
 
   return (
     <group>
-      {/* Real-scale Bengaluru base earth plane textured with CC0 Poly Haven dry_ground_01 PBR */}
+      {/* Real-scale Bengaluru base earth plane textured with CC0 ambientCG Ground037 */}
       <mesh
         geometry={groundGeo}
-        material={mats.groundMat}
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, -0.02, 0]}
         receiveShadow
-      />
+      >
+        <meshStandardMaterial
+          color={night ? '#30393b' : groundTex ? '#b5b0a2' : '#858074'}
+          map={groundTex}
+          roughness={0.96}
+          metalness={0.0}
+        />
+      </mesh>
 
       {/* Streamed 450m × 450m Real OpenStreetMap Chunks */}
       {visibleChunks.map(({ chunk, isNear }) => (

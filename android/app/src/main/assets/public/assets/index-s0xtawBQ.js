@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-CaMFVhcx.js","assets/r3f-mRLqg0Ma.js","assets/three-CTweGsuI.js","assets/web-D6U0sb84.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-y8q66j7X.js","assets/r3f-mRLqg0Ma.js","assets/three-CTweGsuI.js","assets/web-en3nBDLx.js"])))=>i.map(i=>d[i]);
 import { _ as __vitePreload, u as useGLTF, r as reactExports, a as useThree, b as useFrame, j as jsxRuntimeExports, S as Sky, P as PointerLockControls, C as Canvas, c as ContactShadows, O as OrbitControls, M as MapControls, d as clientExports } from "./r3f-mRLqg0Ma.js";
 import { af as BufferGeometry, Z as BufferAttribute, l as TrianglesDrawMode, m as TriangleFanDrawMode, n as TriangleStripDrawMode, ab as MeshStandardMaterial, a as Vector2, aE as LatheGeometry, aF as CapsuleGeometry, aG as SphereGeometry, aH as CylinderGeometry, aI as ConeGeometry, h as Color, aJ as Float32BufferAttribute, M as Mesh, V as Vector3, y as MeshPhysicalMaterial, ax as FrontSide, aK as NormalBlending, ac as DoubleSide, aL as CanvasTexture, f as SRGBColorSpace, a5 as RepeatWrapping, aM as NoColorSpace, aN as CatmullRomCurve3, aO as TubeGeometry, aC as PlaneGeometry, S as Scene, q as BoxGeometry, o as BackSide, D as PointLight, I as InstancedMesh, K as Object3D, aP as MeshLambertMaterial, aQ as TorusGeometry, ad as MeshBasicMaterial, aR as Shape, aS as ExtrudeGeometry, aT as PMREMGenerator, aU as AdditiveBlending, aV as SpriteMaterial, i as ShaderMaterial, aW as ShapeGeometry, H as Matrix4, w as Loader, x as LoaderUtils, F as FileLoader, L as LinearSRGBColorSpace, z as SpotLight, G as DirectionalLight, Q as Quaternion, J as InstancedBufferAttribute, X as TextureLoader, Y as ImageBitmapLoader, _ as InterleavedBuffer, $ as LinearMipmapLinearFilter, a0 as NearestMipmapLinearFilter, a1 as LinearMipmapNearestFilter, a2 as NearestMipmapNearestFilter, a3 as LinearFilter, a4 as NearestFilter, a6 as MirroredRepeatWrapping, a7 as ClampToEdgeWrapping, a8 as PointsMaterial, a9 as Material, aa as LineBasicMaterial, ae as PropertyBinding, ag as SkinnedMesh, ah as LineSegments, ai as Line, aj as LineLoop, ak as Points, al as Group, P as PerspectiveCamera, am as MathUtils, O as OrthographicCamera, an as Skeleton, ao as AnimationClip, ap as Bone, aq as InterpolateDiscrete, ar as InterpolateLinear, as as InterleavedBufferAttribute, at as Texture, au as VectorKeyframeTrack, av as NumberKeyframeTrack, aw as QuaternionKeyframeTrack, e as ColorManagement, ay as Interpolant, az as Box3, aA as Sphere, aX as AnimationMixer, E as Euler, aB as WebGLRenderTarget, s as TOUCH, r as MOUSE, aY as DodecahedronGeometry, aZ as Uint16BufferAttribute, A as ACESFilmicToneMapping } from "./three-CTweGsuI.js";
 (function polyfill() {
@@ -521,10 +521,10 @@ var Animation;
 })(Animation || (Animation = {}));
 const StatusBar = registerPlugin("StatusBar");
 const ScreenOrientation = registerPlugin("ScreenOrientation", {
-  web: () => __vitePreload(() => import("./web-CaMFVhcx.js"), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => new m.ScreenOrientationWeb())
+  web: () => __vitePreload(() => import("./web-y8q66j7X.js"), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => new m.ScreenOrientationWeb())
 });
 const SplashScreen = registerPlugin("SplashScreen", {
-  web: () => __vitePreload(() => import("./web-D6U0sb84.js"), true ? __vite__mapDeps([3,1,2]) : void 0).then((m) => new m.SplashScreenWeb())
+  web: () => __vitePreload(() => import("./web-en3nBDLx.js"), true ? __vite__mapDeps([3,1,2]) : void 0).then((m) => new m.SplashScreenWeb())
 });
 const DISTRICTS = [
   { name: "Yelahanka", x: -20, z: -70, h: [2, 5], colors: ["#e8c9a0", "#d99a7a", "#f1e3c6"] },
@@ -38034,7 +38034,7 @@ function getResourceBase(url) {
   const idx = url.lastIndexOf("/");
   return idx >= 0 ? url.slice(0, idx + 1) : "";
 }
-const _loader$1 = new GLTFLoader();
+const _loader = new GLTFLoader();
 const _texLoader = new TextureLoader();
 _texLoader.setCrossOrigin("anonymous");
 async function fetchBinaryWithTimeout(url, timeoutMs) {
@@ -38138,7 +38138,7 @@ async function loadOneGlb(spec, maxAniso) {
     try {
       const resourcePath = getResourceBase(attempt.url);
       const gltf = await new Promise((resolve, reject) => {
-        _loader$1.parse(buf, resourcePath, resolve, reject);
+        _loader.parse(buf, resourcePath, resolve, reject);
       });
       let found = null;
       gltf.scene.traverse((obj) => {
@@ -38192,6 +38192,44 @@ function loadOneTexture(localUrl, remotePath, srgb, maxAniso) {
     );
   });
   return tryUrl(localUrl).then((t) => t ?? tryUrl(remoteUrl));
+}
+function buildBengaluruSidewalkTexture(concreteTex) {
+  if (!concreteTex || typeof document === "undefined") return null;
+  const img = concreteTex.image;
+  if (!img) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 256, 256);
+    ctx.fillStyle = "rgba(218, 212, 200, 0.24)";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = "rgba(42,40,36,0.22)";
+    ctx.lineWidth = 2;
+    for (let y = 0; y < 256; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(256, y);
+      ctx.stroke();
+      const off = y / 64 % 2 === 0 ? 0 : 32;
+      for (let x = off; x < 256; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + 64);
+        ctx.stroke();
+      }
+    }
+    const out = new CanvasTexture(canvas);
+    out.colorSpace = SRGBColorSpace;
+    out.wrapS = RepeatWrapping;
+    out.wrapT = RepeatWrapping;
+    out.anisotropy = concreteTex.anisotropy;
+    return out;
+  } catch {
+    return null;
+  }
 }
 let _cachedPromise = null;
 function loadEnvAssetPack() {
@@ -38283,561 +38321,31 @@ function loadEnvAssetPack() {
   })();
   return _cachedPromise;
 }
-const BASE_PATH = "/env-assets/textures/bengaluru_2k/";
-const _loader = new TextureLoader();
-_loader.setCrossOrigin("anonymous");
-function downscaleForMobile(img, maxSize) {
-  const w = img.naturalWidth || img.width;
-  const h2 = img.naturalHeight || img.height;
-  if (!w || !h2 || w <= maxSize && h2 <= maxSize) return img;
-  if (typeof document === "undefined") return img;
-  try {
-    const scale = maxSize / Math.max(w, h2);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(64, Math.round(w * scale));
-    canvas.height = Math.max(64, Math.round(h2 * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return img;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  } catch {
-    return img;
-  }
-}
-function loadMap(fileName, srgb, maxAniso, mobileMaxDim) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(null);
-      }
-    }, 1e4);
-    _loader.load(
-      BASE_PATH + fileName,
-      (tex) => {
-        if (settled) {
-          tex.dispose();
-          return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        if (mobileMaxDim && tex.image instanceof HTMLImageElement) {
-          const resized = downscaleForMobile(tex.image, mobileMaxDim);
-          if (resized !== tex.image) {
-            tex.image = resized;
-          }
-        }
-        tex.wrapS = RepeatWrapping;
-        tex.wrapT = RepeatWrapping;
-        tex.generateMipmaps = true;
-        tex.minFilter = LinearMipmapLinearFilter;
-        tex.anisotropy = maxAniso;
-        tex.channel = 0;
-        tex.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
-        tex.needsUpdate = true;
-        resolve(tex);
-      },
-      void 0,
-      () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(null);
-        }
-      }
-    );
-  });
-}
-async function loadSet(prefix, opts, maxAniso, mobileMaxDim) {
-  const [color, normal, roughness, ao, metalness] = await Promise.all([
-    loadMap(`${prefix}_color.jpg`, true, maxAniso, mobileMaxDim),
-    loadMap(`${prefix}_normal.jpg`, false, maxAniso, mobileMaxDim),
-    loadMap(`${prefix}_roughness.jpg`, false, maxAniso, mobileMaxDim ? Math.min(mobileMaxDim, 512) : null),
-    opts.ao ? loadMap(`${prefix}_ao.jpg`, false, maxAniso, mobileMaxDim ? Math.min(mobileMaxDim, 512) : null) : Promise.resolve(null),
-    opts.metalness ? loadMap(`${prefix}_metalness.jpg`, false, maxAniso, mobileMaxDim ? Math.min(mobileMaxDim, 512) : null) : Promise.resolve(null)
-  ]);
-  return { color, normal, roughness, ao, ...opts.metalness ? { metalness } : {} };
-}
-let _cachedPackPromise = null;
-function loadBengaluruPbrPack() {
-  if (_cachedPackPromise) return _cachedPackPromise;
-  const mobile = isMobileEnv();
-  const maxAniso = mobile ? 4 : 8;
-  const mobileMaxDim = mobile ? 1024 : null;
-  _cachedPackPromise = (async () => {
-    const [
-      asphalt,
-      asphaltPatchColor,
-      pavers,
-      plaster,
-      concrete,
-      brick,
-      shutter,
-      office,
-      grassColor,
-      grassNormal,
-      groundColor,
-      groundNormal
-    ] = await Promise.all([
-      loadSet("asphalt", { ao: true }, maxAniso, mobileMaxDim),
-      loadMap("asphalt_patch_color.jpg", true, maxAniso, mobileMaxDim),
-      loadSet("pavers", { ao: true }, maxAniso, mobileMaxDim),
-      loadSet("plaster", { ao: true }, maxAniso, mobileMaxDim),
-      loadSet("concrete", { ao: true }, maxAniso, mobileMaxDim),
-      loadSet("brick", { ao: true }, maxAniso, mobileMaxDim),
-      loadSet("shutter", { ao: true }, maxAniso, mobileMaxDim),
-      loadSet("office", { metalness: true }, maxAniso, mobileMaxDim),
-      loadMap("grass_color.jpg", true, maxAniso, mobileMaxDim ? 512 : null),
-      loadMap("grass_normal.jpg", false, maxAniso, mobileMaxDim ? 512 : null),
-      loadMap("ground_color.jpg", true, maxAniso, mobileMaxDim ? 512 : null),
-      loadMap("ground_normal.jpg", false, maxAniso, mobileMaxDim ? 512 : null)
-    ]);
-    const allTex = [
-      asphalt.color,
-      asphalt.normal,
-      asphalt.roughness,
-      asphalt.ao,
-      asphaltPatchColor,
-      pavers.color,
-      pavers.normal,
-      pavers.roughness,
-      pavers.ao,
-      plaster.color,
-      plaster.normal,
-      plaster.roughness,
-      plaster.ao,
-      concrete.color,
-      concrete.normal,
-      concrete.roughness,
-      concrete.ao,
-      brick.color,
-      brick.normal,
-      brick.roughness,
-      brick.ao,
-      shutter.color,
-      shutter.normal,
-      shutter.roughness,
-      shutter.ao,
-      office.color,
-      office.normal,
-      office.roughness,
-      office.metalness,
-      grassColor,
-      grassNormal,
-      groundColor,
-      groundNormal
-    ];
-    const loadedMaps = allTex.filter(Boolean).length;
-    const failedMaps = allTex.length - loadedMaps;
-    return {
-      asphalt,
-      asphaltPatchColor,
-      pavers,
-      plaster,
-      concrete,
-      brick,
-      shutter,
-      office,
-      grass: { color: grassColor, normal: grassNormal },
-      ground: { color: groundColor, normal: groundNormal },
-      loadedMaps,
-      failedMaps,
-      isMobileOptimized: mobile
-    };
-  })();
-  return _cachedPackPromise;
-}
-function hash2$1(x, y) {
-  const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
-function texImg(tex) {
-  const img = tex?.image;
-  if (!img) return null;
-  if (typeof HTMLImageElement !== "undefined" && img instanceof HTMLImageElement) {
-    return img.complete && img.naturalWidth > 0 ? img : null;
-  }
-  return img;
-}
-function buildResidentialFacadeTexture(plasterTex, night2, maxAniso = 4) {
-  if (typeof document === "undefined") return null;
-  const sz = isMobileEnv() ? 512 : 1024;
-  const canvas = document.createElement("canvas");
-  canvas.width = sz;
-  canvas.height = sz;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const baseImg = texImg(plasterTex);
-  if (baseImg) {
-    ctx.drawImage(baseImg, 0, 0, sz, sz);
-    ctx.fillStyle = "rgba(248, 244, 236, 0.18)";
-    ctx.fillRect(0, 0, sz, sz);
-  } else {
-    ctx.fillStyle = "#e2dcd2";
-    ctx.fillRect(0, 0, sz, sz);
-  }
-  const plinthGrad = ctx.createLinearGradient(0, sz * 0.88, 0, sz);
-  plinthGrad.addColorStop(0, "rgba(30,26,22,0)");
-  plinthGrad.addColorStop(1, "rgba(30,26,22,0.34)");
-  ctx.fillStyle = plinthGrad;
-  ctx.fillRect(0, sz * 0.88, sz, sz * 0.12);
-  const floors = 6;
-  const cols = 6;
-  const fh = sz / floors;
-  const cw = sz / cols;
-  for (let r = 0; r < floors; r++) {
-    const y0 = r * fh;
-    ctx.fillStyle = "rgba(32,28,24,0.22)";
-    ctx.fillRect(0, y0, sz, Math.max(2, fh * 0.045));
-    ctx.fillStyle = "rgba(255,250,242,0.16)";
-    ctx.fillRect(0, y0 + fh * 0.045, sz, Math.max(1, fh * 0.02));
-    for (let c5 = 0; c5 < cols; c5++) {
-      const wx = c5 * cw + cw * 0.22;
-      const wy = y0 + fh * 0.24;
-      const ww = cw * 0.56;
-      const wh = fh * 0.52;
-      const h2 = hash2$1(r * 17 + c5, c5 * 31 + r);
-      ctx.fillStyle = "rgba(24,22,20,0.32)";
-      ctx.fillRect(wx - cw * 0.06, wy - fh * 0.06, ww + cw * 0.12, fh * 0.07);
-      ctx.fillStyle = "#2d3136";
-      ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
-      if (night2) {
-        ctx.fillStyle = h2 > 0.58 ? h2 > 0.82 ? "#ffe49e" : "#f2be68" : h2 > 0.34 ? "#283649" : "#182230";
-      } else {
-        ctx.fillStyle = h2 > 0.58 ? "#5d7a92" : h2 > 0.28 ? "#465f75" : "#6c8aa0";
-      }
-      ctx.fillRect(wx, wy, ww, wh);
-      ctx.fillStyle = night2 ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.22)";
-      ctx.fillRect(wx, wy, ww, wh * 0.18);
-      ctx.fillStyle = "rgba(30,34,38,0.65)";
-      ctx.fillRect(wx + ww * 0.48, wy, Math.max(1.5, ww * 0.04), wh);
-      if (r < floors - 1 && (r + c5) % 2 === 0) {
-        ctx.fillStyle = "rgba(225,220,212,0.72)";
-        ctx.fillRect(wx - cw * 0.04, wy + wh, ww + cw * 0.08, Math.max(2, fh * 0.045));
-      }
-    }
-  }
-  const out = new CanvasTexture(canvas);
-  out.colorSpace = SRGBColorSpace;
-  out.wrapS = RepeatWrapping;
-  out.wrapT = RepeatWrapping;
-  out.anisotropy = maxAniso;
-  out.generateMipmaps = true;
-  out.minFilter = LinearMipmapLinearFilter;
-  return out;
-}
-function buildCommercialFacadeTexture(brickTex, shutterTex, night2, maxAniso = 4) {
-  if (typeof document === "undefined") return null;
-  const sz = isMobileEnv() ? 512 : 1024;
-  const canvas = document.createElement("canvas");
-  canvas.width = sz;
-  canvas.height = sz;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const brickImg = texImg(brickTex);
-  if (brickImg) {
-    ctx.drawImage(brickImg, 0, 0, sz, sz);
-  } else {
-    ctx.fillStyle = "#b9886e";
-    ctx.fillRect(0, 0, sz, sz);
-  }
-  ctx.fillStyle = "rgba(232, 220, 206, 0.14)";
-  ctx.fillRect(0, 0, sz, sz);
-  const upperH = sz * 0.72;
-  const floors = 4;
-  const cols = 5;
-  const fh = upperH / floors;
-  const cw = sz / cols;
-  for (let r = 0; r < floors; r++) {
-    const y0 = r * fh;
-    ctx.fillStyle = "rgba(30,24,20,0.28)";
-    ctx.fillRect(0, y0, sz, Math.max(2, fh * 0.06));
-    for (let c5 = 0; c5 < cols; c5++) {
-      const wx = c5 * cw + cw * 0.18;
-      const wy = y0 + fh * 0.24;
-      const ww = cw * 0.64;
-      const wh = fh * 0.56;
-      const h2 = hash2$1(r * 23 + c5, c5 * 19 + r);
-      ctx.fillStyle = "#26292e";
-      ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
-      ctx.fillStyle = night2 ? h2 > 0.48 ? "#f6ca78" : "#1b2635" : h2 > 0.5 ? "#526f86" : "#3d5569";
-      ctx.fillRect(wx, wy, ww, wh);
-      ctx.fillStyle = "rgba(255,255,255,0.18)";
-      ctx.fillRect(wx, wy, ww, wh * 0.16);
-    }
-  }
-  const signY = Math.round(sz * 0.72);
-  const signH = Math.round(sz * 0.075);
-  const shopCols = 4;
-  const shopW = sz / shopCols;
-  const signColors = ["#b83228", "#1e5791", "#227245", "#d49d20"];
-  for (let s = 0; s < shopCols; s++) {
-    ctx.fillStyle = signColors[s % signColors.length];
-    ctx.fillRect(s * shopW + 4, signY, shopW - 8, signH);
-    ctx.fillStyle = night2 ? "rgba(255,248,215,0.72)" : "rgba(255,252,240,0.45)";
-    ctx.fillRect(s * shopW + shopW * 0.14, signY + signH * 0.34, shopW * 0.72, signH * 0.28);
-  }
-  const shutterY = signY + signH;
-  const shutterH = sz - shutterY;
-  ctx.fillStyle = "#4f4a44";
-  ctx.fillRect(0, shutterY, sz, shutterH);
-  const shutterImg = texImg(shutterTex);
-  const shutterTints = ["rgba(105,135,155,0.22)", "rgba(110,145,120,0.2)", "rgba(155,140,120,0.18)", "rgba(130,138,146,0.18)"];
-  for (let s = 0; s < shopCols; s++) {
-    const sx = s * shopW + shopW * 0.07;
-    const sw = shopW * 0.86;
-    const open = s === 1 || night2 && s === 2;
-    if (open) {
-      ctx.fillStyle = night2 ? "#f7d58b" : "#3d362d";
-      ctx.fillRect(sx, shutterY + 8, sw, shutterH - 8);
-      ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(sx, shutterY + 8, sw, shutterH * 0.2);
-    } else if (shutterImg) {
-      ctx.drawImage(shutterImg, sx, shutterY + 8, sw, shutterH - 8);
-      ctx.fillStyle = shutterTints[s % shutterTints.length];
-      ctx.fillRect(sx, shutterY + 8, sw, shutterH - 8);
-    } else {
-      ctx.fillStyle = "#8b949c";
-      ctx.fillRect(sx, shutterY + 8, sw, shutterH - 8);
-    }
-    ctx.fillStyle = "rgba(18,18,20,0.68)";
-    ctx.fillRect(sx - 2, shutterY, sw + 4, Math.max(8, shutterH * 0.12));
-  }
-  const out = new CanvasTexture(canvas);
-  out.colorSpace = SRGBColorSpace;
-  out.wrapS = RepeatWrapping;
-  out.wrapT = RepeatWrapping;
-  out.anisotropy = maxAniso;
-  out.generateMipmaps = true;
-  out.minFilter = LinearMipmapLinearFilter;
-  return out;
-}
-function buildPaverFootpathTexture(paversTex, maxAniso = 4) {
-  if (typeof document === "undefined") return null;
-  const img = texImg(paversTex);
-  if (!img) return null;
-  try {
-    const sz = isMobileEnv() ? 512 : 1024;
-    const canvas = document.createElement("canvas");
-    canvas.width = sz;
-    canvas.height = sz;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, sz, sz);
-    ctx.fillStyle = "rgba(222, 214, 198, 0.18)";
-    ctx.fillRect(0, 0, sz, sz);
-    const out = new CanvasTexture(canvas);
-    out.colorSpace = SRGBColorSpace;
-    out.wrapS = RepeatWrapping;
-    out.wrapT = RepeatWrapping;
-    out.anisotropy = maxAniso;
-    out.generateMipmaps = true;
-    out.minFilter = LinearMipmapLinearFilter;
-    return out;
-  } catch {
-    return null;
-  }
-}
-function buildBengaluruCityMaterials(pack, opts) {
-  const { night: night2, fallbackFacadeTex, fallbackAsphaltTex, fallbackSidewalkTex } = opts;
-  const maxAniso = isMobileEnv() ? 4 : 8;
-  const ownedTextures = [];
-  const resFacadeTex = buildResidentialFacadeTexture(pack?.plaster.color ?? null, night2, maxAniso);
-  if (resFacadeTex) ownedTextures.push(resFacadeTex);
-  const commFacadeTex = buildCommercialFacadeTexture(pack?.brick.color ?? null, pack?.shutter.color ?? null, night2, maxAniso);
-  if (commFacadeTex) ownedTextures.push(commFacadeTex);
-  const paverTex = buildPaverFootpathTexture(pack?.pavers.color ?? null, maxAniso);
-  if (paverTex) ownedTextures.push(paverTex);
-  const roadMat = new MeshStandardMaterial({
-    color: night2 ? "#6f7782" : pack?.asphalt.color ? "#b4b8be" : "#c6cbd1",
-    map: pack?.asphalt.color ?? fallbackAsphaltTex,
-    normalMap: pack?.asphalt.normal ?? null,
-    normalScale: new Vector2(1.15, 1.15),
-    roughnessMap: pack?.asphalt.roughness ?? null,
-    roughness: night2 ? 0.54 : pack?.asphalt.roughness ? 0.94 : 0.84,
-    aoMap: pack?.asphalt.ao ?? null,
-    aoMapIntensity: 0.65,
-    metalness: 0.04,
-    side: DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -1
-  });
-  const curbMat = new MeshStandardMaterial({
-    color: night2 ? "#828890" : "#dfd8ca",
-    map: paverTex ?? pack?.pavers.color ?? fallbackSidewalkTex,
-    normalMap: pack?.pavers.normal ?? null,
-    normalScale: new Vector2(1.25, 1.25),
-    roughnessMap: pack?.pavers.roughness ?? null,
-    roughness: pack?.pavers.roughness ? 0.92 : 0.88,
-    aoMap: pack?.pavers.ao ?? null,
-    aoMapIntensity: 0.72,
-    metalness: 0,
-    side: DoubleSide
-  });
-  const resMat = new MeshStandardMaterial({
-    color: "#ffffff",
-    map: resFacadeTex ?? fallbackFacadeTex,
-    normalMap: pack?.plaster.normal ?? null,
-    normalScale: new Vector2(0.85, 0.85),
-    roughnessMap: pack?.plaster.roughness ?? null,
-    roughness: night2 ? 0.6 : 0.86,
-    aoMap: pack?.plaster.ao ?? null,
-    aoMapIntensity: 0.55,
-    metalness: 0.08,
-    emissive: night2 ? "#3c2e18" : "#000000",
-    emissiveMap: night2 ? resFacadeTex ?? fallbackFacadeTex : null,
-    emissiveIntensity: night2 ? 0.52 : 0
-  });
-  const commMat = new MeshStandardMaterial({
-    color: "#ffffff",
-    map: commFacadeTex ?? fallbackFacadeTex,
-    normalMap: pack?.brick.normal ?? null,
-    normalScale: new Vector2(0.9, 0.9),
-    roughnessMap: pack?.brick.roughness ?? null,
-    roughness: night2 ? 0.62 : 0.88,
-    metalness: 0.08,
-    emissive: night2 ? "#3e301a" : "#000000",
-    emissiveMap: night2 ? commFacadeTex ?? fallbackFacadeTex : null,
-    emissiveIntensity: night2 ? 0.5 : 0
-  });
-  const officeMat = new MeshStandardMaterial({
-    color: "#e4ecf3",
-    map: pack?.office.color ?? fallbackFacadeTex,
-    normalMap: pack?.office.normal ?? null,
-    normalScale: new Vector2(0.85, 0.85),
-    roughnessMap: pack?.office.roughness ?? null,
-    roughness: pack?.office.roughness ? 0.55 : 0.42,
-    metalnessMap: pack?.office.metalness ?? null,
-    metalness: pack?.office.metalness ? 0.72 : 0.4,
-    envMapIntensity: 1.05,
-    emissive: night2 ? "#2e4158" : "#000000",
-    emissiveMap: night2 ? pack?.office.color ?? fallbackFacadeTex : null,
-    emissiveIntensity: night2 ? 0.55 : 0
-  });
-  const roofMat = new MeshStandardMaterial({
-    color: night2 ? "#343940" : "#8f8c84",
-    map: pack?.concrete.color ?? null,
-    normalMap: pack?.concrete.normal ?? null,
-    normalScale: new Vector2(0.85, 0.85),
-    roughnessMap: pack?.concrete.roughness ?? null,
-    roughness: pack?.concrete.roughness ? 0.95 : 0.9,
-    aoMap: pack?.concrete.ao ?? null,
-    aoMapIntensity: 0.6,
-    metalness: 0.04
-  });
-  const pillarMat = new MeshStandardMaterial({
-    color: night2 ? "#5a5d62" : "#b8b2a6",
-    map: pack?.concrete.color ?? null,
-    normalMap: pack?.concrete.normal ?? null,
-    normalScale: new Vector2(1.1, 1.1),
-    roughnessMap: pack?.concrete.roughness ?? null,
-    roughness: pack?.concrete.roughness ? 0.94 : 0.86,
-    aoMap: pack?.concrete.ao ?? null,
-    aoMapIntensity: 0.68,
-    metalness: 0.03
-  });
-  const parkMat = new MeshStandardMaterial({
-    color: night2 ? "#39553e" : pack?.grass.color ? "#c2d1b2" : "#3d7042",
-    map: pack?.grass.color ?? null,
-    normalMap: pack?.grass.normal ?? null,
-    normalScale: new Vector2(1, 1),
-    roughness: 0.96,
-    metalness: 0,
-    side: DoubleSide
-  });
-  const groundMat = new MeshStandardMaterial({
-    color: night2 ? "#30393b" : pack?.ground.color ? "#b8b0a0" : "#858074",
-    map: pack?.ground.color ?? null,
-    normalMap: pack?.ground.normal ?? null,
-    normalScale: new Vector2(0.85, 0.85),
-    roughness: 0.97,
-    metalness: 0
-  });
-  if (pack?.ground.color) pack.ground.color.repeat.set(300, 300);
-  if (pack?.ground.normal) pack.ground.normal.repeat.set(300, 300);
-  return {
-    roadMat,
-    curbMat,
-    resMat,
-    commMat,
-    officeMat,
-    roofMat,
-    pillarMat,
-    parkMat,
-    groundMat,
-    ownedTextures
-  };
-}
-const RESIDENTIAL_PALETTE = [
-  "#efe4cf",
-  // warm ivory stucco
-  "#e8c9a8",
-  // soft Bengaluru cream-peach
-  "#dfb298",
-  // terracotta residential
-  "#ead9b0",
-  // mustard ochre plaster
-  "#d2ddd4",
-  // pastel sage
-  "#cad8e1",
-  // muted sky-blue plaster
-  "#e4ddd2",
-  // painted concrete off-white
-  "#d9c6b4"
-  // warm sandstone
-];
-const COMMERCIAL_PALETTE = [
-  "#f0dfd2",
-  // keep commercial signage/brick vivid
-  "#e8d8ca",
-  "#f2e6da",
-  "#dfcfc2",
-  "#ebd5c6"
-];
-const OFFICE_PALETTE = [
-  "#d4e2ee",
-  // cool IT park glass
-  "#c4d5e4",
-  // steel blue curtain wall
-  "#dce4ec",
-  // silver aluminum facade
-  "#bdd0dc"
-  // deep teal glass
-];
-function classifyBengaluruBuilding(bx, bz, bw, bd, wallH, colour) {
-  const area = bw * bd;
-  if (wallH >= 18.5 || area >= 440) return "office";
-  if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
-    const r = parseInt(colour.slice(1, 3), 16);
-    const g2 = parseInt(colour.slice(3, 5), 16);
-    const b2 = parseInt(colour.slice(5, 7), 16);
-    if (b2 > r + 18 && b2 > 110) return "office";
-    if (r > g2 + 22 && r > b2 + 28 && wallH <= 16.5) return "commercial";
-  }
-  const h2 = Math.abs(Math.sin(bx * 0.173 + bz * 0.291) * 43758.5453) % 1;
-  if (wallH <= 16.5 && h2 > 0.6) return "commercial";
-  if (wallH >= 14.5 && h2 < 0.25) return "office";
-  return "residential";
-}
-const _neutralLift = new Color("#efeae0");
-function pickBuildingTint(kind, bx, bz, colour, out) {
-  const h2 = Math.abs(Math.sin(bx * 12.9898 + bz * 78.233) * 43758.5453) % 1;
-  if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
-    out.set(colour);
-    out.lerp(_neutralLift, 0.35);
-    return out;
-  }
-  const list = kind === "office" ? OFFICE_PALETTE : kind === "commercial" ? COMMERCIAL_PALETTE : RESIDENTIAL_PALETTE;
-  out.set(list[Math.abs(Math.floor(bx * 0.37 + bz * 0.71)) % list.length]);
-  out.multiplyScalar(0.92 + h2 * 0.12);
-  return out;
-}
 const _tmpObj = new Object3D();
 const _tmpCol = new Color();
 const _mat = new Matrix4();
 const NEAR_DIST = 950;
 const MID_DIST = 1750;
+const BLDG_PALETTE = [
+  "#d8cfc2",
+  // warm sandstone
+  "#e2ddd2",
+  // painted concrete cream
+  "#c9c1b4",
+  // Bengaluru limestone
+  "#9ab0c4",
+  // IT park blue-grey glass
+  "#8ca3b8",
+  // corporate steel-glass
+  "#cf9f88",
+  // terracotta residential
+  "#dfd3be",
+  // ochre villa
+  "#bfc6c9",
+  // modern grey concrete
+  "#c9b8a3"
+  // classic stucco
+];
 function hash2(x, z) {
   const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
   return s - Math.floor(s);
@@ -38971,7 +38479,7 @@ function buildChunkRoadGeometries(segs2, isNear) {
   const planterTransforms = [];
   const barrierTransforms = [];
   const coneTransforms = [];
-  const pushQuad = (pos, nrm, uv, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, len = 1, wid = 1, tileM = 3, flipV = false) => {
+  const pushQuad = (pos, nrm, uv, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, len = 1, wid = 1) => {
     pos.push(
       x0,
       y0,
@@ -38996,11 +38504,9 @@ function buildChunkRoadGeometries(segs2, isNear) {
       nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
     }
     if (uv) {
-      const uLen = len / tileM;
-      const vWid = wid / tileM;
-      const va = flipV ? vWid : 0;
-      const vb = flipV ? 0 : vWid;
-      uv.push(0, va, uLen, va, 0, vb, 0, vb, uLen, va, uLen, vb);
+      const uLen = len * 0.14;
+      const vWid = wid * 0.14;
+      uv.push(0, 0, uLen, 0, 0, vWid, 0, vWid, uLen, 0, uLen, vWid);
     }
   };
   for (let i = 0; i < segs2.length; i++) {
@@ -39035,9 +38541,7 @@ function buildChunkRoadGeometries(segs2, isNear) {
       y1,
       seg.bz + rz * hw,
       len,
-      seg.road.w,
-      3,
-      false
+      seg.road.w
     );
     if (!isNear) continue;
     if (cls === "primary" || cls === "secondary" || cls === "tertiary" || seg.road.b === 1) {
@@ -39060,9 +38564,7 @@ function buildChunkRoadGeometries(segs2, isNear) {
         y1 + cyOff,
         seg.bz - rz * hw,
         len,
-        cw,
-        1.8,
-        true
+        cw * 2
       );
       pushQuad(
         curbPos,
@@ -39081,9 +38583,7 @@ function buildChunkRoadGeometries(segs2, isNear) {
         y1 + cyOff,
         seg.bz + rz * (hw + cw),
         len,
-        cw,
-        1.8,
-        false
+        cw * 2
       );
       if (seg.road.b === 1 && (y0 > 1.8 || y1 > 1.8)) {
         const midY = (y0 + y1) * 0.5;
@@ -39279,7 +38779,7 @@ function buildPolyBatchGeometry(polyIndices, index, isWater, yLevel) {
         const wz = -pAttr.getY(vi);
         positions.push(wx, yLevel, wz);
         normals.push(0, 1, 0);
-        uvs.push(wx * 0.16, wz * 0.16);
+        uvs.push(wx * 0.08, wz * 0.08);
       }
     } else {
       for (let j = 0; j < pAttr.count; j++) {
@@ -39287,7 +38787,7 @@ function buildPolyBatchGeometry(polyIndices, index, isWater, yLevel) {
         const wz = -pAttr.getY(j);
         positions.push(wx, yLevel, wz);
         normals.push(0, 1, 0);
-        uvs.push(wx * 0.16, wz * 0.16);
+        uvs.push(wx * 0.08, wz * 0.08);
       }
     }
     sg.dispose();
@@ -39348,9 +38848,7 @@ function OsmChunkMesh({
   curbMat,
   stripeMat,
   yellowMat,
-  resMat,
-  commMat,
-  officeMat,
+  bldgMat,
   roofMat,
   parkMat,
   waterMat,
@@ -39360,9 +38858,7 @@ function OsmChunkMesh({
   lampPoleMat,
   lampHeadMat
 }) {
-  const resRef = reactExports.useRef(null);
-  const commRef = reactExports.useRef(null);
-  const officeRef = reactExports.useRef(null);
+  const bldgRef = reactExports.useRef(null);
   const roofRef = reactExports.useRef(null);
   const trunkRef = reactExports.useRef(null);
   const canopyRef = reactExports.useRef(null);
@@ -39385,18 +38881,15 @@ function OsmChunkMesh({
       geos.waterGeo?.dispose();
     };
   }, [geos]);
-  const { resIndices, commIndices, officeIndices, towerRoofIndices, houseBuckets } = reactExports.useMemo(() => {
+  const { towerIndices, houseBuckets } = reactExports.useMemo(() => {
     const cc0Count = isNear && envPack ? envPack.buildings.length : 0;
-    const res = [];
-    const comm = [];
-    const office = [];
     const towers = [];
     const buckets = cc0Count > 0 ? Array.from({ length: cc0Count }, () => []) : [];
     const bldgs = index.data.buildings;
     const list = chunk.buildings;
     for (let i = 0; i < list.length; i++) {
       const bi = list[i];
-      const [bx, bz, bw, bd, ang, h2, minH, colour] = bldgs[bi];
+      const [bx, bz, bw, bd, ang, h2, minH] = bldgs[bi];
       const wallH = Math.max(3.5, h2 - minH);
       const maxDim = Math.max(bw, bd);
       const minDim = Math.max(0.1, Math.min(bw, bd));
@@ -39414,19 +38907,9 @@ function OsmChunkMesh({
         });
       } else {
         towers.push(bi);
-        const kind = classifyBengaluruBuilding(bx, bz, bw, bd, wallH, colour);
-        if (kind === "office") office.push(bi);
-        else if (kind === "commercial") comm.push(bi);
-        else res.push(bi);
       }
     }
-    return {
-      resIndices: res,
-      commIndices: comm,
-      officeIndices: office,
-      towerRoofIndices: towers,
-      houseBuckets: buckets
-    };
+    return { towerIndices: towers, houseBuckets: buckets };
   }, [chunk.buildings, index.data.buildings, isNear, envPack]);
   const { treeCoords, treeLargeItems, treeSmallItems, bushItems, grassItems } = reactExports.useMemo(() => {
     if (!isNear || chunk.parks.length === 0) {
@@ -39529,42 +39012,39 @@ function OsmChunkMesh({
     return { lamps: lamps2, pillars, signs, planters, barriers, cones };
   }, [geos.lamps, geos.pillars, geos.signs, geos.planters, geos.barriers, geos.cones]);
   reactExports.useEffect(() => {
-    const bldgs = index.data.buildings;
-    const fillBucket = (mesh, indices, kind) => {
-      if (!mesh || indices.length === 0) return;
-      for (let i = 0; i < indices.length; i++) {
-        const [bx, bz, bw, bd, ang, h2, minH, colour] = bldgs[indices[i]];
-        const wallH = Math.max(3.5, h2 - minH);
-        _tmpObj.position.set(bx, minH + wallH * 0.5, bz);
-        _tmpObj.rotation.set(0, -ang, 0);
-        _tmpObj.scale.set(bw, wallH, bd);
-        _tmpObj.updateMatrix();
-        mesh.setMatrixAt(i, _tmpObj.matrix);
-        pickBuildingTint(kind, bx, bz, colour, _tmpCol);
-        mesh.setColorAt(i, _tmpCol);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    };
-    fillBucket(resRef.current, resIndices, "residential");
-    fillBucket(commRef.current, commIndices, "commercial");
-    fillBucket(officeRef.current, officeIndices, "office");
+    const bm = bldgRef.current;
     const rm = roofRef.current;
-    if (rm && towerRoofIndices.length > 0) {
-      for (let i = 0; i < towerRoofIndices.length; i++) {
-        const [bx, bz, bw, bd, ang, h2, minH] = bldgs[towerRoofIndices[i]];
-        const wallH = Math.max(3.5, h2 - minH);
-        _tmpObj.position.set(bx, minH + wallH + 0.22, bz);
-        _tmpObj.rotation.set(0, -ang, 0);
-        _tmpObj.scale.set(bw, 1, bd);
-        _tmpObj.updateMatrix();
-        rm.setMatrixAt(i, _tmpObj.matrix);
+    if (!bm || !rm || towerIndices.length === 0) return;
+    const bldgs = index.data.buildings;
+    for (let i = 0; i < towerIndices.length; i++) {
+      const b2 = bldgs[towerIndices[i]];
+      const [bx, bz, bw, bd, ang, h2, minH, colour] = b2;
+      const wallH = Math.max(3.5, h2 - minH);
+      _tmpObj.position.set(bx, minH + wallH * 0.5, bz);
+      _tmpObj.rotation.set(0, -ang, 0);
+      _tmpObj.scale.set(bw, wallH, bd);
+      _tmpObj.updateMatrix();
+      bm.setMatrixAt(i, _tmpObj.matrix);
+      _tmpObj.position.set(bx, minH + wallH + 0.22, bz);
+      _tmpObj.scale.set(bw, 1, bd);
+      _tmpObj.updateMatrix();
+      rm.setMatrixAt(i, _tmpObj.matrix);
+      if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
+        _tmpCol.set(colour);
+      } else {
+        const pal = BLDG_PALETTE[Math.abs(Math.floor(bx * 0.37 + bz * 0.71)) % BLDG_PALETTE.length];
+        _tmpCol.set(pal);
+        const v = 0.9 + hash2(bx, bz) * 0.18;
+        _tmpCol.multiplyScalar(v);
       }
-      rm.instanceMatrix.needsUpdate = true;
-      rm.computeBoundingSphere();
+      bm.setColorAt(i, _tmpCol);
     }
-  }, [resIndices, commIndices, officeIndices, towerRoofIndices, index.data.buildings]);
+    bm.instanceMatrix.needsUpdate = true;
+    if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
+    bm.computeBoundingSphere();
+    rm.instanceMatrix.needsUpdate = true;
+    rm.computeBoundingSphere();
+  }, [towerIndices, index.data.buildings]);
   const useCc0Trees = Boolean(envPack?.treeLarge && envPack?.treeSmall);
   const useCc0Lamps = Boolean(envPack?.lightCurved);
   const useCc0Pillars = Boolean(envPack?.bridgePillar);
@@ -39644,44 +39124,26 @@ function OsmChunkMesh({
     isNear && geos.curbGeo && /* @__PURE__ */ jsxRuntimeExports.jsx("mesh", { geometry: geos.curbGeo, material: curbMat, receiveShadow: true }),
     isNear && geos.stripeGeo && /* @__PURE__ */ jsxRuntimeExports.jsx("mesh", { geometry: geos.stripeGeo, material: stripeMat }),
     isNear && geos.yellowGeo && /* @__PURE__ */ jsxRuntimeExports.jsx("mesh", { geometry: geos.yellowGeo, material: yellowMat }),
-    resIndices.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "instancedMesh",
-      {
-        ref: resRef,
-        args: [_bldgUnitGeo, resMat, resIndices.length],
-        castShadow: false,
-        receiveShadow: isNear
-      },
-      "res-" + resIndices.length
-    ),
-    commIndices.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "instancedMesh",
-      {
-        ref: commRef,
-        args: [_bldgUnitGeo, commMat, commIndices.length],
-        castShadow: false,
-        receiveShadow: isNear
-      },
-      "com-" + commIndices.length
-    ),
-    officeIndices.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "instancedMesh",
-      {
-        ref: officeRef,
-        args: [_bldgUnitGeo, officeMat, officeIndices.length],
-        castShadow: false,
-        receiveShadow: isNear
-      },
-      "off-" + officeIndices.length
-    ),
-    towerRoofIndices.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "instancedMesh",
-      {
-        ref: roofRef,
-        args: [_roofUnitGeo, roofMat, towerRoofIndices.length]
-      },
-      "rf-" + towerRoofIndices.length
-    ),
+    towerIndices.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "instancedMesh",
+        {
+          ref: bldgRef,
+          args: [_bldgUnitGeo, bldgMat, towerIndices.length],
+          castShadow: false,
+          receiveShadow: isNear
+        },
+        "tw-" + towerIndices.length
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "instancedMesh",
+        {
+          ref: roofRef,
+          args: [_roofUnitGeo, roofMat, towerIndices.length]
+        },
+        "rf-" + towerIndices.length
+      )
+    ] }),
     isNear && envPack && houseBuckets.map((items, vIdx) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       StaticGlbInstanced,
       {
@@ -39872,7 +39334,6 @@ function BengaluruOsmWorld({
   const night2 = time === "Night" || time === "Evening";
   const [streamCenter, setStreamCenter] = reactExports.useState([osmWorld.playerX, osmWorld.playerZ]);
   const [envPack, setEnvPack] = reactExports.useState(null);
-  const [pbrPack, setPbrPack] = reactExports.useState(null);
   const isMobile = reactExports.useMemo(() => isMobileEnv(), []);
   const timerRef = reactExports.useRef(0);
   reactExports.useEffect(() => {
@@ -39880,26 +39341,70 @@ function BengaluruOsmWorld({
     loadEnvAssetPack().then((pack) => {
       if (active) setEnvPack(pack);
     });
-    loadBengaluruPbrPack().then((pack) => {
-      if (active) setPbrPack(pack);
-    });
     return () => {
       active = false;
     };
   }, []);
-  const fallbackFacadeTex = reactExports.useMemo(() => createBuildingFacadeTexture(night2), [night2]);
+  const facadeTex = reactExports.useMemo(() => createBuildingFacadeTexture(night2), [night2]);
   const fallbackAsphaltTex = reactExports.useMemo(() => createAsphaltTileTexture(), []);
   const fallbackSidewalkTex = reactExports.useMemo(() => createSidewalkTileTexture(), []);
-  const matsPack = reactExports.useMemo(() => {
-    const pbrMats = buildBengaluruCityMaterials(pbrPack, {
-      night: night2,
-      fallbackFacadeTex,
-      fallbackAsphaltTex,
-      fallbackSidewalkTex
+  const cc0SidewalkTex = reactExports.useMemo(
+    () => buildBengaluruSidewalkTexture(envPack?.textures.concreteColor ?? null),
+    [envPack]
+  );
+  const groundTex = envPack?.textures.groundColor ?? null;
+  reactExports.useEffect(() => {
+    if (groundTex) {
+      groundTex.repeat.set(160, 160);
+      groundTex.needsUpdate = true;
+    }
+  }, [groundTex]);
+  reactExports.useEffect(() => () => cc0SidewalkTex?.dispose(), [cc0SidewalkTex]);
+  const asphaltTex = envPack?.textures.asphaltColor ?? fallbackAsphaltTex;
+  const asphaltRoughTex = envPack?.textures.asphaltRoughness ?? null;
+  const sidewalkTex = cc0SidewalkTex ?? fallbackSidewalkTex;
+  const parkGrassTex = envPack?.textures.grassColor ?? null;
+  const mats = reactExports.useMemo(() => {
+    const roadMat = new MeshStandardMaterial({
+      color: night2 ? "#6b7280" : envPack?.textures.asphaltColor ? "#a6abb0" : "#c6cbd1",
+      map: asphaltTex,
+      roughnessMap: asphaltRoughTex,
+      roughness: night2 ? 0.54 : asphaltRoughTex ? 0.92 : 0.84,
+      metalness: 0.05,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1
     });
-    const { ownedTextures, ...sharedPbrMats } = pbrMats;
+    const curbMat = new MeshStandardMaterial({
+      color: night2 ? "#7b828b" : "#ded9ce",
+      map: sidewalkTex,
+      roughness: 0.88,
+      metalness: 0,
+      side: DoubleSide
+    });
     const stripeMat = new MeshBasicMaterial({ color: "#e5e7eb", side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
     const yellowMat = new MeshBasicMaterial({ color: "#f5b82e", side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    const bldgMat = new MeshStandardMaterial({
+      color: "#ffffff",
+      map: facadeTex,
+      roughness: night2 ? 0.55 : 0.72,
+      metalness: 0.14,
+      emissive: night2 ? "#3b2e19" : "#000000",
+      emissiveMap: night2 ? facadeTex : null,
+      emissiveIntensity: night2 ? 0.55 : 0
+    });
+    const roofMat = new MeshStandardMaterial({
+      color: night2 ? "#272c35" : "#646b70",
+      roughness: 0.9,
+      metalness: 0.05
+    });
+    const parkMat = new MeshStandardMaterial({
+      color: night2 ? "#3e5e46" : parkGrassTex ? "#c8d6bd" : "#3d7042",
+      map: parkGrassTex,
+      roughness: 0.95,
+      metalness: 0,
+      side: DoubleSide
+    });
     const waterMat = new MeshStandardMaterial({
       color: night2 ? "#0e3652" : "#1b7699",
       roughness: 0.14,
@@ -39908,6 +39413,7 @@ function BengaluruOsmWorld({
     });
     const trunkMat = new MeshStandardMaterial({ color: "#5c4033", roughness: 0.95 });
     const canopyMat = new MeshStandardMaterial({ color: "#ffffff", roughness: 0.82 });
+    const pillarMat = new MeshStandardMaterial({ color: "#78716c", roughness: 0.86 });
     const lampPoleMat = new MeshStandardMaterial({ color: "#334155", roughness: 0.5, metalness: 0.7 });
     const lampHeadMat = new MeshStandardMaterial({
       color: night2 ? "#fff3c4" : "#cbd5e1",
@@ -39916,33 +39422,29 @@ function BengaluruOsmWorld({
       roughness: 0.3
     });
     return {
-      ownedTextures,
-      mats: {
-        ...sharedPbrMats,
-        stripeMat,
-        yellowMat,
-        waterMat,
-        trunkMat,
-        canopyMat,
-        lampPoleMat,
-        lampHeadMat
-      }
+      roadMat,
+      curbMat,
+      stripeMat,
+      yellowMat,
+      bldgMat,
+      roofMat,
+      parkMat,
+      waterMat,
+      trunkMat,
+      canopyMat,
+      pillarMat,
+      lampPoleMat,
+      lampHeadMat
     };
-  }, [pbrPack, night2, fallbackFacadeTex, fallbackAsphaltTex, fallbackSidewalkTex]);
-  const mats = matsPack.mats;
+  }, [facadeTex, asphaltTex, asphaltRoughTex, sidewalkTex, parkGrassTex, envPack, night2]);
   reactExports.useEffect(() => {
     return () => {
-      Object.values(matsPack.mats).forEach((m) => m.dispose());
-      matsPack.ownedTextures.forEach((t) => t.dispose());
-    };
-  }, [matsPack]);
-  reactExports.useEffect(() => {
-    return () => {
-      fallbackFacadeTex.dispose();
+      facadeTex.dispose();
       fallbackAsphaltTex.dispose();
       fallbackSidewalkTex.dispose();
+      Object.values(mats).forEach((m) => m.dispose());
     };
-  }, [fallbackFacadeTex, fallbackAsphaltTex, fallbackSidewalkTex]);
+  }, [facadeTex, fallbackAsphaltTex, fallbackSidewalkTex, mats]);
   useFrame((_, raw) => {
     timerRef.current += Math.min(raw, 0.05);
     if (timerRef.current < 0.6) return;
@@ -39977,10 +39479,18 @@ function BengaluruOsmWorld({
       "mesh",
       {
         geometry: groundGeo,
-        material: mats.groundMat,
         rotation: [-Math.PI / 2, 0, 0],
         position: [0, -0.02, 0],
-        receiveShadow: true
+        receiveShadow: true,
+        children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "meshStandardMaterial",
+          {
+            color: night2 ? "#30393b" : groundTex ? "#b5b0a2" : "#858074",
+            map: groundTex,
+            roughness: 0.96,
+            metalness: 0
+          }
+        )
       }
     ),
     visibleChunks.map(({ chunk, isNear }) => /* @__PURE__ */ jsxRuntimeExports.jsx(
