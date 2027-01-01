@@ -37,6 +37,7 @@ export interface OnFootHud {
 
 const _camPos = new Vector3()
 const _look = new Vector3()
+const _lookTarget = new Vector3()
 
 const NPC_CHAT_LINES = [
   'Namaskara! Traffic on MG Road is wild today.',
@@ -600,9 +601,13 @@ export function OpenWorldPlayer({
     const camX = g.x - Math.sin(g.camYaw) * Math.cos(g.camPitch) * dist
     const camY = Math.max(g.y + 1.0, g.y + 1.8 + Math.sin(g.camPitch) * dist)
     const camZ = g.z - Math.cos(g.camYaw) * Math.cos(g.camPitch) * dist
+    const camAlpha = dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1
     _camPos.set(camX, camY, camZ)
-    camera.position.lerp(_camPos, Math.min(1, dt * 8.5))
-    _look.set(g.x, g.y + 1.35, g.z)
+    camera.up.set(0, 1, 0)
+    camera.position.lerp(_camPos, camAlpha)
+    _lookTarget.set(g.x, g.y + 1.35, g.z)
+    if (_look.lengthSq() < 1e-6) _look.copy(_lookTarget)
+    else _look.lerp(_lookTarget, dt > 0 ? 1 - Math.exp(-12 * dt) : 1)
     camera.lookAt(_look)
 
     if ((g.tick += dt) > 0.14) {

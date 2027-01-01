@@ -62,6 +62,7 @@ export function FppCockpit({
   reflectionQuality = 'Medium',
   cameraShake = 0.25,
   telemetryRef,
+  rootGroupRef,
 }: {
   active: boolean
   category: VehicleCategory
@@ -69,9 +70,11 @@ export function FppCockpit({
   reflectionQuality?: ReflectionQuality
   cameraShake?: number
   telemetryRef: MutableRefObject<CockpitTelemetry>
+  rootGroupRef?: MutableRefObject<Group | null>
 }) {
   const { gl, scene, camera } = useThree()
-  const rootRef = useRef<Group>(null)
+  const internalRootRef = useRef<Group>(null)
+  const rootRef = rootGroupRef ?? internalRootRef
   const wheelGroupRef = useRef<Group>(null)
   const wiperLeftRef = useRef<Group>(null)
   const wiperRightRef = useRef<Group>(null)
@@ -338,57 +341,66 @@ export function FppCockpit({
     const t = telemetryRef.current
     const dt = Math.min(raw, 0.05)
 
-    // Keep cockpit locked cleanly to the vehicle cabin heading with strictly level horizon (no nausea/sideways tilting!)
-    if (camera instanceof PerspectiveCamera && camera.near > 0.1) {
-      camera.near = 0.08
-      camera.updateProjectionMatrix()
+    // When parent drive.tsx passes rootGroupRef, it locks cockpit position/quaternion strictly
+    // AFTER camera.lookAt() in the same frame so there is zero 1-frame cockpit lag/vibration.
+    if (!rootGroupRef) {
+      if (camera instanceof PerspectiveCamera && camera.near > 0.1) {
+        camera.near = 0.08
+        camera.updateProjectionMatrix()
+      }
+      root.position.copy(camera.position)
+      root.quaternion.copy(camera.quaternion)
+      // Counter-rotate cockpit gently against driver head-look so you can inspect side mirrors & doors smoothly
+      root.rotateX(-t.lookPitch * 0.96)
+      root.rotateY(-t.lookYaw * 0.96)
+      // Ultra-subtle, cushioned vertical suspension feel scaled by user's FPP Shake slider (zero sideways horizon roll!)
+      const cushion = Math.max(0, Math.min(1, cameraShake))
+      const subtleDrop = Math.max(-0.012, Math.min(0.012, -t.bumpY * 0.14 * cushion - t.accelPitch * 0.06 * cushion))
+      root.translateY(subtleDrop)
     }
-    root.position.copy(camera.position)
-    root.quaternion.copy(camera.quaternion)
-    // Counter-rotate cockpit gently against driver head-look so you can inspect side mirrors & doors smoothly
-    root.rotateX(-t.lookPitch * 0.96)
-    root.rotateY(-t.lookYaw * 0.96)
-    // Ultra-subtle, cushioned vertical suspension feel scaled by user's FPP Shake slider (zero sideways horizon roll!)
-    const cushion = Math.max(0, Math.min(1, cameraShake))
-    const subtleDrop = Math.max(-0.012, Math.min(0.012, -t.bumpY * 0.14 * cushion - t.accelPitch * 0.06 * cushion))
-    root.translateY(subtleDrop)
+
+    const d16 = dt > 0 ? 1 - Math.exp(-16 * dt) : 1
+    const d18 = dt > 0 ? 1 - Math.exp(-18 * dt) : 1
+    const d14 = dt > 0 ? 1 - Math.exp(-14 * dt) : 1
+    const d12 = dt > 0 ? 1 - Math.exp(-12 * dt) : 1
+    const d10 = dt > 0 ? 1 - Math.exp(-10 * dt) : 1
 
     // Animate 3D steering wheel (or handlebars) & gripping driver hands synchronized smoothly to steer input!
     if (wheelGroupRef.current) {
       const targetRot = t.steer * (category === 'auto' || category === 'bike' ? 0.54 : 1.48)
       if (category === 'auto' || category === 'bike') {
-        wheelGroupRef.current.rotation.y += (targetRot - wheelGroupRef.current.rotation.y) * Math.min(1, dt * 16)
+        wheelGroupRef.current.rotation.y += (targetRot - wheelGroupRef.current.rotation.y) * d16
         wheelGroupRef.current.rotation.z = wheelGroupRef.current.rotation.y * 0.15
       } else {
-        wheelGroupRef.current.rotation.z += (targetRot - wheelGroupRef.current.rotation.z) * Math.min(1, dt * 16)
+        wheelGroupRef.current.rotation.z += (targetRot - wheelGroupRef.current.rotation.z) * d16
       }
     }
 
     // Animate footwell accelerator & brake pedals
     if (gasPedalRef.current) {
       const target = -0.35 + t.throttle * 0.42
-      gasPedalRef.current.rotation.x += (target - gasPedalRef.current.rotation.x) * Math.min(1, dt * 18)
+      gasPedalRef.current.rotation.x += (target - gasPedalRef.current.rotation.x) * d18
     }
     if (brakePedalRef.current) {
       const target = -0.32 + t.brake * 0.4
-      brakePedalRef.current.rotation.x += (target - brakePedalRef.current.rotation.x) * Math.min(1, dt * 18)
+      brakePedalRef.current.rotation.x += (target - brakePedalRef.current.rotation.x) * d18
     }
 
     // Animate center-console gear shifter & handbrake lever
     if (gearStickRef.current) {
       const gearPitch = t.gear <= 1 ? -0.18 : t.gear === 2 ? 0.18 : t.gear === 3 ? -0.16 : 0.16
       const gearRoll = t.gear <= 2 ? 0.12 : t.gear >= 4 ? -0.12 : 0
-      gearStickRef.current.rotation.x += (gearPitch - gearStickRef.current.rotation.x) * Math.min(1, dt * 12)
-      gearStickRef.current.rotation.z += (gearRoll - gearStickRef.current.rotation.z) * Math.min(1, dt * 12)
+      gearStickRef.current.rotation.x += (gearPitch - gearStickRef.current.rotation.x) * d12
+      gearStickRef.current.rotation.z += (gearRoll - gearStickRef.current.rotation.z) * d12
     }
     if (handbrakeRef.current) {
       const targetHb = t.handbrake > 0.5 ? 0.42 : 0.04
-      handbrakeRef.current.rotation.x += (targetHb - handbrakeRef.current.rotation.x) * Math.min(1, dt * 14)
+      handbrakeRef.current.rotation.x += (targetHb - handbrakeRef.current.rotation.x) * d14
     }
     // Animate turn-indicator stalk
     if (stalkRef.current) {
       const targetStalk = t.blink === 'KeyQ' ? 0.24 : t.blink === 'KeyE' ? -0.24 : 0
-      stalkRef.current.rotation.z += (targetStalk - stalkRef.current.rotation.z) * Math.min(1, dt * 16)
+      stalkRef.current.rotation.z += (targetStalk - stalkRef.current.rotation.z) * d16
     }
 
     // Animate working windshield wipers (sweep smoothly during rain/storm!)
@@ -396,10 +408,10 @@ export function FppCockpit({
     const wipeSpeed = weather === 'storm' ? 7.2 : 4.2
     const targetWipe = raining ? Math.sin(clock.elapsedTime * wipeSpeed) * 0.95 - 0.1 : -1.15
     if (wiperLeftRef.current) {
-      wiperLeftRef.current.rotation.z += (targetWipe - wiperLeftRef.current.rotation.z) * Math.min(1, dt * 10)
+      wiperLeftRef.current.rotation.z += (targetWipe - wiperLeftRef.current.rotation.z) * d10
     }
     if (wiperRightRef.current) {
-      wiperRightRef.current.rotation.z += (targetWipe - wiperRightRef.current.rotation.z) * Math.min(1, dt * 10)
+      wiperRightRef.current.rotation.z += (targetWipe - wiperRightRef.current.rotation.z) * d10
     }
 
     // Update live dashboard & GPS canvas textures (~10Hz to save GPU bandwidth)

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { AdditiveBlending, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, SRGBColorSpace, Vector3 } from 'three'
+import { AdditiveBlending, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import { route as gps, type P } from './gps'
 import { blocked, type Built } from './build'
 import {
@@ -99,6 +99,23 @@ import { queueAiImpact, queueCrashSpark, recordDebugContact, trafficBus } from '
 
 const _camTarget = new Vector3()
 const _lookTarget = new Vector3()
+const _camFwdAxis = new Vector3()
+const _camRollQuat = new Quaternion()
+const _camUp = new Vector3(0, 1, 0)
+
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a))
+}
+
+function dampExp(current: number, target: number, lambda: number, dt: number): number {
+  if (dt <= 0) return current
+  return current + (target - current) * (1 - Math.exp(-lambda * dt))
+}
+
+function dampAngle(current: number, target: number, lambda: number, dt: number): number {
+  if (dt <= 0) return current
+  return current + wrapAngle(target - current) * (1 - Math.exp(-lambda * dt))
+}
 
 export type Job = JobId
 
@@ -741,6 +758,42 @@ export function Drive({
     lookPitch: 0,
   })
 
+  // Dedicated stabilized camera rig state separated from raw physics (zero React re-renders!)
+  const cockpitRootRef = useRef<Group | null>(null)
+  const camStateRef = useRef({
+    initialized: false,
+    posX: spawnAt ? spawnAt[0] : 0,
+    posY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) : 0.055,
+    posZ: spawnAt ? spawnAt[1] : 10,
+    yaw: 0,
+    slopePitch: 0,
+    accelMs2: 0,
+    suspHeave: 0,
+    suspPitch: 0,
+    suspRoll: 0,
+    accelShift: 0,
+    latShift: 0,
+    terrainY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) : 0.055,
+    camPosX: 0,
+    camPosY: 4,
+    camPosZ: 0,
+    lookX: spawnAt ? spawnAt[0] : 0,
+    lookY: (spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) : 0.055) + 1.35,
+    lookZ: spawnAt ? spawnAt[1] : 10,
+    crashOffX: 0,
+    crashOffY: 0,
+    crashOffZ: 0,
+    crashVelX: 0,
+    crashVelY: 0,
+    crashVelZ: 0,
+    lastCrashTime: -99,
+    lastYaw: 0,
+  })
+
+  useEffect(() => {
+    camStateRef.current.initialized = false
+  }, [vehicleDef.id])
+
   // 360° TPP orbit camera + FPP driver head-look state (zero React re-renders!)
   const orbitRef = useRef({
     yaw: 0, // relative horizontal angle around vehicle (0 = straight behind)
@@ -970,6 +1023,12 @@ export function Drive({
             g.controlLossTimer = 0
             g.controlLossBias = 0
             g.crashShake = 0
+            camStateRef.current.crashOffX = 0
+            camStateRef.current.crashOffY = 0
+            camStateRef.current.crashOffZ = 0
+            camStateRef.current.crashVelX = 0
+            camStateRef.current.crashVelY = 0
+            camStateRef.current.crashVelZ = 0
             damageZonesRef.current = createCleanDamageZones(0)
             onDamageChange?.(0)
             g.message = 'Repaired'
@@ -1013,6 +1072,13 @@ export function Drive({
         g.outskirtsReported = false
         g.smoothEyeY = spot.y + camRigRef.current.fppHeight
         g.smoothLookY = spot.y + camRigRef.current.fppHeight - 0.14
+        camStateRef.current.initialized = false
+        camStateRef.current.crashOffX = 0
+        camStateRef.current.crashOffY = 0
+        camStateRef.current.crashOffZ = 0
+        camStateRef.current.crashVelX = 0
+        camStateRef.current.crashVelY = 0
+        camStateRef.current.crashVelZ = 0
         const susp = suspRef.current
         susp.chassisY = spot.y
         susp.chassisPitch = 0
@@ -1230,6 +1296,7 @@ export function Drive({
       }
       g.v = isBrokenDown ? g.v * Math.exp(-2.8 * dt) : Math.max(-6.5, Math.min(stats.top * engineHealthFactor, g.v))
       const accel = (g.v - prevV) / dt
+      camStateRef.current.accelMs2 = accel
 
       const crashWeightMult =
         vehicleDef.category === 'bike'
@@ -1304,7 +1371,15 @@ export function Drive({
             -fz * dirSign,
             Math.min(1, impactSpd / 16),
           )
-          g.crashShake = Math.max(g.crashShake, Math.min(1, impactSpd / 16) * 0.55 * Math.min(1.25, crashWeightMult))
+          const wallPunch = Math.min(1, impactSpd / 16) * 0.55 * Math.min(1.25, crashWeightMult)
+          g.crashShake = Math.max(g.crashShake, wallPunch)
+          if (c.elapsedTime - camStateRef.current.lastCrashTime > 0.25) {
+            camStateRef.current.lastCrashTime = c.elapsedTime
+            const impV = Math.min(1.9, wallPunch * 2.6)
+            camStateRef.current.crashVelX += -fx * dirSign * impV
+            camStateRef.current.crashVelY += impV * 0.28
+            camStateRef.current.crashVelZ += -fz * dirSign * impV
+          }
           if (impactSpd >= 6.5) {
             const dur = Math.min(1.05, 0.28 + (impactSpd - 6.5) * 0.06 * crashWeightMult)
             g.controlLossTimer = Math.max(g.controlLossTimer, dur)
@@ -1465,8 +1540,16 @@ export function Drive({
           soundEngine.playCrash(vehicleDef.engineKind, sev, res.impactSpeed < 2.2 ? 'scrape' : 'vehicle', pan)
           queueCrashSpark(res.contactX, g.y + 0.55, res.contactZ, res.normalX, res.normalZ, sev)
 
-          // Damped camera shake punch & temporary steering wobble on strong impacts
-          g.crashShake = Math.max(g.crashShake, Math.min(1, sev * 0.72 * Math.min(1.25, crashWeightMult)))
+          // Brief damped crash camera spring punch & temporary steering wobble on strong impacts
+          const aiPunch = Math.min(1, sev * 0.72 * Math.min(1.25, crashWeightMult))
+          g.crashShake = Math.max(g.crashShake, aiPunch)
+          if (c.elapsedTime - camStateRef.current.lastCrashTime > 0.25) {
+            camStateRef.current.lastCrashTime = c.elapsedTime
+            const impV = Math.min(2.1, aiPunch * 2.8)
+            camStateRef.current.crashVelX += res.normalX * impV
+            camStateRef.current.crashVelY += impV * 0.26
+            camStateRef.current.crashVelZ += res.normalZ * impV
+          }
           const isSerious = res.impactSpeed >= 5.5 || res.damageA >= 5
           if (isSerious) {
             const dur = Math.min(1.15, 0.32 + Math.max(0, res.impactSpeed - 5.5) * 0.065 * crashWeightMult)
@@ -1993,10 +2076,11 @@ export function Drive({
     const susp = suspRef.current
     const engineVib = Math.sin(g.time * (Math.abs(g.v) > 0.5 ? 21 : 12)) * (Math.abs(g.v) > 0.5 ? 0.003 : 0.001)
     const rollAngle = susp.chassisRoll
+    const hideExt = g.camBlend >= 0.65
     if (car.current) {
       car.current.position.set(g.x, susp.chassisY + engineVib, g.z)
       car.current.rotation.set(susp.chassisPitch - susp.slopePitch, g.yaw, rollAngle + susp.slopeRoll, 'YXZ')
-      car.current.visible = g.camBlend < 0.85
+      car.current.visible = !hideExt
     }
 
     // Contact shadow stays pinned flush to the road beneath the vehicle (never floats when chassis heaves!)
@@ -2004,12 +2088,11 @@ export function Drive({
       const roadAtCenter = getKarnatakaSurfaceY(g.x, g.z)
       contactShadowRef.current.position.set(g.x, roadAtCenter + 0.012, g.z)
       contactShadowRef.current.rotation.set(-susp.slopePitch, g.yaw, susp.slopeRoll, 'YXZ')
-      contactShadowRef.current.visible = g.camBlend < 0.85
+      contactShadowRef.current.visible = !hideExt
     }
 
     // Independently grounded world-space wheels: vertical suspension travel, front-only Ackermann steer,
     // exact per-wheel spin on local +X axle, stationary brake rotor/caliper on knuckle, and tyre squash!
-    const hideExt = g.camBlend >= 0.85
     const spins = wheelSpinsRef.current
     if (useExtGlb && extModel.rig) {
       // Drive detected external GLB front steering & wheel rotation pivots directly from physics state
@@ -2210,20 +2293,21 @@ export function Drive({
       }
     }
 
-    // Smooth camera blend between 360° TPP orbit chase & realistic FPP driver-seat cockpit!
+    // === Stabilized Camera Rig (separated from raw physics, frame-rate-independent) ===
     const ob = orbitRef.current
+    const cs = camStateRef.current
     const targetBlend = g.cockpit ? 1 : 0
-    g.camBlend += (targetBlend - g.camBlend) * Math.min(1, (dt || 0.016) * 8.5)
+    g.camBlend = dt > 0 ? dampExp(g.camBlend, targetBlend, 7.5, dt) : g.camBlend
     const b = g.camBlend
 
-    // Smooth FOV transition: 55° chase in TPP -> 62° natural cockpit FOV in FPP; keep horizon strictly level!
+    // Smooth FOV transition: 55° chase in TPP -> 62° natural cockpit FOV in FPP
     if (camera instanceof PerspectiveCamera) {
       const targetFov = 55 + 7 * b
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = targetFov
         camera.updateProjectionMatrix()
       }
-      if (b > 0.5 && camera.near > 0.1) {
+      if (b > 0.45 && camera.near > 0.1) {
         camera.near = 0.08
         camera.updateProjectionMatrix()
       } else if (b <= 0.1 && camera.near < 0.35) {
@@ -2231,100 +2315,224 @@ export function Drive({
         camera.updateProjectionMatrix()
       }
     }
-    camera.up.set(0, 1, 0)
 
-    // Auto-recenter gently when driving & not dragging
-    if (!ob.dragging) {
+    // Frame-rate-independent auto-recenter when driving & not dragging
+    if (!ob.dragging && dt > 0) {
       ob.idleTime += dt
       if (g.cockpit) {
-        ob.lookYaw *= Math.max(0, 1 - dt * 5.0)
-        ob.lookPitch *= Math.max(0, 1 - dt * 5.0)
+        ob.lookYaw = dampExp(ob.lookYaw, 0, 5.2, dt)
+        ob.lookPitch = dampExp(ob.lookPitch, 0, 5.2, dt)
       } else if (ob.idleTime > 2.8 && Math.abs(g.v) > 2.2) {
-        const wrapped = Math.atan2(Math.sin(ob.yaw), Math.cos(ob.yaw))
-        ob.yaw = wrapped * Math.max(0, 1 - dt * 2.2)
-        ob.pitch += (0.24 - ob.pitch) * Math.min(1, dt * 1.8)
+        ob.yaw = dampAngle(ob.yaw, 0, 2.4, dt)
+        ob.pitch = dampExp(ob.pitch, 0.24, 2.0, dt)
       }
     }
 
-    // Subtle damped road-surface feedback + transient crash punch scaled by user's Shake slider
-    const speedFrac = Math.min(1, Math.abs(g.v) / 14)
     const shakeScale = Math.max(0, Math.min(1, cameraShake))
-    if (dt > 0 && g.crashShake > 0.002) {
-      g.crashShake *= Math.exp(-8.5 * dt)
-    } else if (g.crashShake <= 0.002) {
-      g.crashShake = 0
-    }
-    const crashAmp = g.crashShake * 0.22 * shakeScale
-    const crashJitterX = crashAmp > 0 ? Math.sin(c.elapsedTime * 58) * crashAmp : 0
-    const crashJitterY = crashAmp > 0 ? Math.cos(c.elapsedTime * 71) * crashAmp * 0.72 : 0
-    const rawBump =
-      (susp.speedBreakerImpulse * 0.016 + susp.potholeImpulse * 0.022 + susp.avgRoughness * 0.008) *
-      speedFrac *
-      shakeScale
-    const subtleBumpY = Math.sin(c.elapsedTime * 11.5) * rawBump * 0.35
+    const speedAbs = Math.abs(g.v)
+    const isMoving = speedAbs > 0.35
+    const speedFrac = isMoving ? Math.min(1, speedAbs / 14) : 0
 
+    // Decay legacy crashShake indicator cleanly
+    if (dt > 0) {
+      g.crashShake = g.crashShake > 0.002 ? g.crashShake * Math.exp(-8.5 * dt) : 0
+    }
+
+    // Initialize smoothed rig cleanly on spawn / tow recovery / vehicle switch (no swoops!)
+    const justInitialized = !cs.initialized
+    if (justInitialized) {
+      cs.initialized = true
+      cs.posX = g.x
+      cs.posY = g.y
+      cs.posZ = g.z
+      cs.yaw = g.yaw
+      cs.lastYaw = g.yaw
+      cs.slopePitch = g.slopePitch
+      cs.accelMs2 = 0
+      cs.suspHeave = 0
+      cs.suspPitch = 0
+      cs.suspRoll = 0
+      cs.accelShift = 0
+      cs.latShift = 0
+      const initCamCheckX = g.x - Math.sin(g.yaw + ob.yaw) * Math.cos(ob.pitch) * camRigRef.current.tppBack
+      const initCamCheckZ = g.z - Math.cos(g.yaw + ob.yaw) * Math.cos(ob.pitch) * camRigRef.current.tppBack
+      cs.terrainY = getKarnatakaSurfaceY(initCamCheckX, initCamCheckZ)
+      cs.crashOffX = 0
+      cs.crashOffY = 0
+      cs.crashOffZ = 0
+      cs.crashVelX = 0
+      cs.crashVelY = 0
+      cs.crashVelZ = 0
+    }
+
+    // Smoothly interpolate vehicle transform so raw physics jitter, wheel math, and impact snaps never hit the camera
+    const posFollowLambda = b > 0.8 ? 22 : 16
+    const yawFollowLambda = b > 0.8 ? 20 : ob.cinematic ? 5.5 : 10.5
+    cs.posX = dt > 0 ? dampExp(cs.posX, g.x, posFollowLambda, dt) : cs.posX
+    cs.posY = dt > 0 ? dampExp(cs.posY, g.y, 10.5, dt) : cs.posY
+    cs.posZ = dt > 0 ? dampExp(cs.posZ, g.z, posFollowLambda, dt) : cs.posZ
+    cs.yaw = dt > 0 ? dampAngle(cs.yaw, g.yaw, yawFollowLambda, dt) : cs.yaw
+    cs.slopePitch = dt > 0 ? dampExp(cs.slopePitch, g.slopePitch, 5.5, dt) : cs.slopePitch
+
+    // Critically damped spring for crash camera impulse (k=130, c=22.8 => zeta=1.0, zero ringing/continuous shake!)
+    if (dt > 0) {
+      const subDt = dt * 0.5
+      const springK = 130
+      const springC = 22.8
+      for (let stepIdx = 0; stepIdx < 2; stepIdx++) {
+        cs.crashVelX += (-springK * cs.crashOffX - springC * cs.crashVelX) * subDt
+        cs.crashVelY += (-springK * cs.crashOffY - springC * cs.crashVelY) * subDt
+        cs.crashVelZ += (-springK * cs.crashOffZ - springC * cs.crashVelZ) * subDt
+        cs.crashOffX += cs.crashVelX * subDt
+        cs.crashOffY += cs.crashVelY * subDt
+        cs.crashOffZ += cs.crashVelZ * subDt
+      }
+      // Clamp max offset so camera never clips into auto-rickshaw roof/dash or ground
+      const maxCrashOff = 0.24 * shakeScale
+      const offMag = Math.hypot(cs.crashOffX, cs.crashOffY, cs.crashOffZ)
+      if (offMag > maxCrashOff && offMag > 1e-5) {
+        const sc = maxCrashOff / offMag
+        cs.crashOffX *= sc
+        cs.crashOffY *= sc
+        cs.crashOffZ *= sc
+      } else if (offMag < 0.0008 && Math.hypot(cs.crashVelX, cs.crashVelY, cs.crashVelZ) < 0.004) {
+        cs.crashOffX = 0
+        cs.crashOffY = 0
+        cs.crashOffZ = 0
+        cs.crashVelX = 0
+        cs.crashVelY = 0
+        cs.crashVelZ = 0
+      }
+    }
+
+    // Low-pass filtered suspension feel & gentle weight transfer (zero vibration when stationary!)
+    const targetSuspHeave = isMoving ? susp.heave * 0.32 * shakeScale : 0
+    const targetSuspPitch = isMoving ? susp.chassisPitch * 0.28 * shakeScale : 0
+    const targetSuspRoll = isMoving ? susp.chassisRoll * 0.34 * shakeScale : 0
+    const targetAccelShift = isMoving ? Math.max(-0.18, Math.min(0.16, -cs.accelMs2 * 0.016)) * (0.45 + 0.55 * shakeScale) : 0
+    const targetLatShift = isMoving ? Math.max(-0.14, Math.min(0.14, steer.current * speedFrac * 0.09)) * (1 - b) : 0
+    cs.suspHeave = dt > 0 ? dampExp(cs.suspHeave, targetSuspHeave, 5.2, dt) : cs.suspHeave
+    cs.suspPitch = dt > 0 ? dampExp(cs.suspPitch, targetSuspPitch, 5.6, dt) : cs.suspPitch
+    cs.suspRoll = dt > 0 ? dampExp(cs.suspRoll, targetSuspRoll, 5.0, dt) : cs.suspRoll
+    cs.accelShift = dt > 0 ? dampExp(cs.accelShift, targetAccelShift, 4.2, dt) : cs.accelShift
+    cs.latShift = dt > 0 ? dampExp(cs.latShift, targetLatShift, 4.8, dt) : cs.latShift
+    if (dt > 0) cs.accelMs2 = dampExp(cs.accelMs2, 0, 5.0, dt)
+
+    // Subtle uneven-road cushion only while driving on rough patches (no aliasing sine waves!)
+    const roadCushion =
+      isMoving ? Math.max(-0.025, Math.min(0.025, (susp.speedBreakerImpulse * 0.012 - susp.potholeImpulse * 0.01) * speedFrac * shakeScale)) : 0
+
+    const smFx = Math.sin(cs.yaw)
+    const smFz = Math.cos(cs.yaw)
+    const smRx = smFz
+    const smRz = -smFx
     const activeCam = camRigRef.current
-    const totalYaw = ob.cinematic ? g.yaw + c.elapsedTime * 0.34 : g.yaw + ob.yaw
-    const baseDist = ob.cinematic ? activeCam.tppBack * 1.18 + Math.sin(c.elapsedTime * 0.45) * 1.2 : activeCam.tppBack + ob.zoomOffset
+
+    const totalYaw = ob.cinematic ? cs.yaw + c.elapsedTime * 0.34 : cs.yaw + ob.yaw
+    const baseDist = ob.cinematic ? activeCam.tppBack * 1.18 + Math.sin(c.elapsedTime * 0.45) * 1.0 : activeCam.tppBack + ob.zoomOffset
     const orbitDist = Math.max(activeCam.tppBack * 0.65, baseDist)
-    const pitchAngle = ob.cinematic ? 0.16 + Math.sin(c.elapsedTime * 0.38) * 0.06 : ob.pitch
-    const horizDist = Math.cos(pitchAngle) * orbitDist
+    const pitchAngle = ob.cinematic ? 0.16 + Math.sin(c.elapsedTime * 0.38) * 0.05 : ob.pitch
+    const horizDist = Math.cos(pitchAngle) * orbitDist - cs.accelShift * (1 - b)
     const vertHeight = activeCam.tppHigh * 0.62 + Math.sin(pitchAngle) * orbitDist
 
-    const rawTppX = g.x - Math.sin(totalYaw) * horizDist
-    const rawTppZ = g.z - Math.cos(totalYaw) * horizDist
-    const terrainAtCam = getKarnatakaSurfaceY(rawTppX, rawTppZ)
-    const tppX = rawTppX + crashJitterX
-    const tppY = Math.max(terrainAtCam + 0.9, g.y + vertHeight - Math.sin(g.slopePitch) * 1.8 + subtleBumpY * 0.5 + crashJitterY)
-    const tppZ = rawTppZ
+    const rawTppX = cs.posX - Math.sin(totalYaw) * horizDist + smRx * cs.latShift
+    const rawTppZ = cs.posZ - Math.cos(totalYaw) * horizDist + smRz * cs.latShift
+    const sampleCamTerrain = getKarnatakaSurfaceY(rawTppX, rawTppZ)
+    cs.terrainY = dt > 0 ? dampExp(cs.terrainY, sampleCamTerrain, 6.0, dt) : sampleCamTerrain
+    const tppCrashScale = 1.0
+    const tppX = rawTppX + cs.crashOffX * tppCrashScale
+    const tppY =
+      Math.max(cs.terrainY + 0.9, cs.posY + vertHeight - Math.sin(cs.slopePitch) * 1.45 + cs.suspHeave * 0.55 + roadCushion) +
+      cs.crashOffY * tppCrashScale
+    const tppZ = rawTppZ + cs.crashOffZ * tppCrashScale
 
-    // Ultra-stable FPP driver-eye height: human-neck low-pass absorbs 90%+ of sudden suspension spikes, horizon locked level!
-    const targetEyeY = g.y + activeCam.fppHeight + susp.heave * (0.12 * shakeScale) + subtleBumpY * 0.35 + crashJitterY * 0.45
-    g.smoothEyeY += (targetEyeY - g.smoothEyeY) * (dt > 0 ? Math.min(1, dt * 7.2) : 1)
-    const fppX = g.x + fx * activeCam.fppOffsetZ + crashJitterX * 0.45
+    // Ultra-stable FPP driver-eye position anchored smoothly to the cabin (clamped to prevent dash/roof clipping!)
+    const fppAccelShift = Math.max(-0.042, Math.min(0.042, cs.accelShift * 0.28))
+    const fppCrashScale = 0.32
+    const targetEyeY = cs.posY + activeCam.fppHeight + cs.suspHeave * 0.28 + roadCushion * 0.35 + cs.crashOffY * fppCrashScale
+    g.smoothEyeY = justInitialized || dt <= 0 ? targetEyeY : dampExp(g.smoothEyeY, targetEyeY, 9.5, dt)
+    const fppX = cs.posX + smFx * (activeCam.fppOffsetZ + fppAccelShift) + cs.crashOffX * fppCrashScale
     const fppY = g.smoothEyeY
-    const fppZ = g.z + fz * activeCam.fppOffsetZ
+    const fppZ = cs.posZ + smFz * (activeCam.fppOffsetZ + fppAccelShift) + cs.crashOffZ * fppCrashScale
 
     _camTarget.set(
       tppX + (fppX - tppX) * b,
       tppY + (fppY - tppY) * b,
       tppZ + (fppZ - tppZ) * b,
     )
-    if (b > 0.92) camera.position.copy(_camTarget)
-    else camera.position.lerp(_camTarget, dt > 0 ? 1 - Math.exp((ob.cinematic ? -4.2 : -8.0) * dt) : 1)
 
-    const lookHeading = g.yaw + ob.lookYaw * b
-    const lookAhead = 6 + b * 10
+    // Smooth look target in BOTH TPP and FPP (fixes previous TPP vertical snap bug!)
+    const lookHeading = cs.yaw + ob.lookYaw * b
+    const lookAhead = 1.8 + b * 14.2
+    const rawLookX = cs.posX + Math.sin(lookHeading) * lookAhead
+    const rawLookZ = cs.posZ + Math.cos(lookHeading) * lookAhead
     const rawLookY =
-      g.y +
+      cs.posY +
       (1.35 + (activeCam.fppHeight - 0.14 - 1.35) * b) +
-      Math.sin(g.slopePitch) * (b * 10) +
+      Math.sin(cs.slopePitch) * (b * 10) +
       Math.sin(ob.lookPitch) * (b * 7) +
-      susp.chassisPitch * (0.36 * shakeScale)
-    g.smoothLookY += (rawLookY - g.smoothLookY) * (dt > 0 ? Math.min(1, dt * 8.2) : 1)
-    _lookTarget.set(
-      g.x + Math.sin(lookHeading) * (b > 0.5 ? lookAhead : 1.4),
-      b > 0.5 ? g.smoothLookY : rawLookY,
-      g.z + Math.cos(lookHeading) * (b > 0.5 ? lookAhead : 1.4),
-    )
+      cs.suspPitch * (0.28 + b * 0.18)
+
+    if (justInitialized || camera.position.lengthSq() < 1e-4) {
+      cs.camPosX = _camTarget.x
+      cs.camPosY = _camTarget.y
+      cs.camPosZ = _camTarget.z
+      cs.lookX = rawLookX
+      cs.lookY = rawLookY
+      cs.lookZ = rawLookZ
+    } else if (dt > 0) {
+      const camLambda = ob.cinematic ? 4.8 : 9.5 + b * 10.5
+      const lookLambda = 11.5 + b * 8.5
+      cs.camPosX = dampExp(cs.camPosX, _camTarget.x, camLambda, dt)
+      cs.camPosY = dampExp(cs.camPosY, _camTarget.y, camLambda, dt)
+      cs.camPosZ = dampExp(cs.camPosZ, _camTarget.z, camLambda, dt)
+      cs.lookX = dampExp(cs.lookX, rawLookX, lookLambda, dt)
+      cs.lookY = dampExp(cs.lookY, rawLookY, lookLambda, dt)
+      cs.lookZ = dampExp(cs.lookZ, rawLookZ, lookLambda, dt)
+    }
+
+    camera.position.set(cs.camPosX, cs.camPosY, cs.camPosZ)
+    camera.up.copy(_camUp)
+    _lookTarget.set(cs.lookX, cs.lookY, cs.lookZ)
+    g.smoothLookY = cs.lookY
     camera.lookAt(_lookTarget)
+
+    // Subtle bounded body roll during turns (consistent horizon, zero drift, disabled when stationary or cinematic!)
+    if (!ob.cinematic && isMoving && Math.abs(cs.suspRoll) > 0.0002) {
+      const maxRoll = b > 0.5 ? 0.012 : 0.024
+      const subtleRoll = Math.max(-maxRoll, Math.min(maxRoll, cs.suspRoll * (b > 0.5 ? 0.35 : 0.55)))
+      camera.getWorldDirection(_camFwdAxis)
+      _camRollQuat.setFromAxisAngle(_camFwdAxis, subtleRoll)
+      camera.quaternion.premultiply(_camRollQuat)
+    }
+
+    // Lock 3D FPP cockpit directly to the updated camera in the exact same frame (eliminates 1-frame cockpit shake!)
+    const cockpitRoot = cockpitRootRef.current
+    if (cockpitRoot && cockpitRoot.visible) {
+      cockpitRoot.position.copy(camera.position)
+      cockpitRoot.quaternion.copy(camera.quaternion)
+      cockpitRoot.rotateX(-ob.lookPitch * b * 0.96)
+      cockpitRoot.rotateY(-ob.lookYaw * b * 0.96)
+      const subtleDrop = Math.max(-0.01, Math.min(0.01, -cs.suspHeave * 0.25 * shakeScale - cs.suspPitch * 0.08 * shakeScale))
+      cockpitRoot.translateY(subtleDrop)
+    }
 
     // Update live 3D FPP cockpit telemetry ref (zero React re-renders per frame!)
     const ct = cockpitTelRef.current
     ct.steer = steer.current
-    ct.speedKmh = Math.abs(g.v) * 3.6
+    ct.speedKmh = speedAbs * 3.6
     ct.gear = g.gear
     ct.fuel = g.fuel
     ct.damage = g.damage
     ct.lights = lightsRef.current
     ct.blink = blinkRef.current
-    ct.accelPitch = g.pitch
-    ct.bumpY = g.suspY
-    ct.roll = rollAngle
-    ct.yaw = g.yaw
-    ct.pos[0] = g.x
-    ct.pos[1] = g.y
-    ct.pos[2] = g.z
+    ct.accelPitch = cs.suspPitch
+    ct.bumpY = cs.suspHeave
+    ct.roll = cs.suspRoll
+    ct.yaw = cs.yaw
+    ct.pos[0] = cs.posX
+    ct.pos[1] = cs.posY
+    ct.pos[2] = cs.posZ
     ct.district = getNearestDistrict(g.x, g.z).name
     ct.dist = free ? 0 : Math.round(dist)
     ct.path = path
@@ -2745,6 +2953,7 @@ export function Drive({
         reflectionQuality={reflectionQuality}
         cameraShake={cameraShake}
         telemetryRef={cockpitTelRef}
+        rootGroupRef={cockpitRootRef}
       />
     </>
   )
