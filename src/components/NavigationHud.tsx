@@ -298,6 +298,8 @@ export function NavigationHud({
   voiceEnabled,
   onToggleVoice,
   onClearManualDest,
+  showStats = false,
+  speedKmh,
 }: {
   nav: LiveNavSnapshot | null
   playerPos: [number, number]
@@ -310,9 +312,17 @@ export function NavigationHud({
   voiceEnabled: boolean
   onToggleVoice: () => void
   onClearManualDest?: () => void
+  showStats?: boolean
+  speedKmh?: number
 }) {
   const hasActiveNav = Boolean(nav && nav.active)
   const hasError = Boolean(nav && nav.error && !nav.active)
+  const etaMin =
+    nav && nav.etaSeconds > 0
+      ? nav.etaSeconds < 60
+        ? '<1 min'
+        : `${Math.ceil(nav.etaSeconds / 60)} min`
+      : null
 
   return (
     <>
@@ -340,17 +350,17 @@ export function NavigationHud({
         </button>
       </div>
 
-      {/* 2. Top-Center Turn-by-Turn Instruction Banner (ONLY navigation indicator on screen) */}
+      {/* 2. Compact Top-Center Turn-by-Turn Instruction Banner (clear of forward driving view) */}
       {(hasActiveNav || hasError) && nav && (
         <div
-          className="pointer-events-auto fixed left-[92px] right-[96px] top-[98px] sm:left-1/2 sm:right-auto sm:top-[62px] z-20 sm:w-[min(340px,calc(100vw-138px))] sm:min-w-[190px] sm:-translate-x-1/2"
+          className="pointer-events-auto fixed left-[90px] right-[92px] top-[98px] sm:left-1/2 sm:right-auto sm:top-[58px] z-20 sm:w-[min(320px,calc(100vw-160px))] sm:min-w-[196px] sm:-translate-x-1/2"
           style={{ marginTop: 'env(safe-area-inset-top)' }}
         >
           {hasError ? (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/60 bg-slate-950/92 px-3.5 py-2 text-white shadow-2xl">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/60 bg-slate-950/92 px-3 py-1.5 text-white shadow-2xl">
               <div className="min-w-0">
-                <div className="text-xs font-black text-amber-300">Route Unavailable</div>
-                <div className="truncate text-[11px] text-slate-200">{nav.error}</div>
+                <div className="text-[11px] font-black text-amber-300">Route Unavailable</div>
+                <div className="truncate text-[10px] text-slate-200">{nav.error}</div>
               </div>
               {nav.isManual && onClearManualDest && (
                 <button
@@ -363,52 +373,68 @@ export function NavigationHud({
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-2.5 rounded-2xl border border-white/15 bg-slate-950/92 px-3 py-2 text-white shadow-2xl sm:gap-3 sm:px-4 sm:py-2.5">
-              <div className="shrink-0">
-                <TurnArrowSvg
-                  maneuver={nav.maneuver}
-                  className="h-10 w-10 sm:h-11 sm:w-11"
-                  color={nav.maneuver === 'arrive' ? '#4ade80' : '#facc15'}
-                />
-              </div>
-              <div className="min-w-0 flex-1 leading-tight">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-sm font-black text-white sm:text-base">
-                    {nav.instruction}
-                  </span>
-                  {nav.recalculating && (
-                    <span className="shrink-0 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase text-slate-950">
-                      Rerouting
+            <div className="flex flex-col rounded-2xl border border-white/15 bg-slate-950/92 text-white shadow-2xl">
+              <div className="flex items-center gap-2 px-2.5 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2">
+                <div className="shrink-0">
+                  <TurnArrowSvg
+                    maneuver={nav.maneuver}
+                    className="h-8 w-8 sm:h-9 sm:w-9"
+                    color={nav.maneuver === 'arrive' ? '#4ade80' : '#facc15'}
+                  />
+                </div>
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-xs font-black text-white sm:text-sm">
+                      {nav.instruction}
                     </span>
-                  )}
+                    {nav.recalculating && (
+                      <span className="shrink-0 rounded bg-amber-400 px-1 py-0.5 text-[8px] font-black uppercase text-slate-950">
+                        Rerouting
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-base font-black tracking-tight text-amber-400 tabular-nums sm:text-xl">
+                      {nav.arrived ? 'Arrived' : formatDistance(nav.distToNextTurnM)}
+                    </span>
+                    {nav.roadName && (
+                      <span className="truncate text-[10px] font-medium text-slate-300">
+                        {nav.roadName}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-lg font-black tracking-tight text-amber-400 tabular-nums sm:text-2xl">
-                  {nav.arrived ? 'Arrived' : formatDistance(nav.distToNextTurnM)}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                title={voiceEnabled ? 'Mute voice guidance' : 'Enable voice guidance'}
-                aria-label={voiceEnabled ? 'Mute voice guidance' : 'Enable voice guidance'}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm transition ${
-                  voiceEnabled
-                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/35'
-                    : 'border-white/15 bg-white/10 text-slate-400 hover:bg-white/20'
-                }`}
-              >
-                {voiceEnabled ? '🔊' : '🔇'}
-              </button>
-              {nav.isManual && onClearManualDest && (
                 <button
                   type="button"
-                  onClick={onClearManualDest}
-                  aria-label="Clear destination"
-                  title="Clear route"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-xs font-bold text-slate-200 hover:bg-rose-500/70"
+                  onClick={onToggleVoice}
+                  title={voiceEnabled ? 'Mute voice guidance' : 'Enable voice guidance'}
+                  aria-label={voiceEnabled ? 'Mute voice guidance' : 'Enable voice guidance'}
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border text-xs transition ${
+                    voiceEnabled
+                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/35'
+                      : 'border-white/15 bg-white/10 text-slate-400 hover:bg-white/20'
+                  }`}
                 >
-                  ✕
+                  {voiceEnabled ? '🔊' : '🔇'}
                 </button>
+                {nav.isManual && onClearManualDest && (
+                  <button
+                    type="button"
+                    onClick={onClearManualDest}
+                    aria-label="Clear destination"
+                    title="Clear route"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-xs font-bold text-slate-200 hover:bg-rose-500/70"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+              {showStats && (
+                <div className="flex items-center justify-between gap-2 border-t border-white/10 px-3 py-1 text-[10px] font-semibold text-slate-300 tabular-nums">
+                  <span>Trip: <b className="text-emerald-300">{formatDistance(nav.remainingDistanceM)}</b></span>
+                  {etaMin && <span>ETA: <b className="text-sky-300">{etaMin}</b></span>}
+                  {typeof speedKmh === 'number' && <span>Speed: <b className="text-amber-300">{Math.round(speedKmh)} km/h</b></span>}
+                </div>
               )}
             </div>
           )}

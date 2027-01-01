@@ -41,10 +41,11 @@ export function TrafficDebugHud({
 
   return (
     <div
-      className="fixed right-2 top-[140px] sm:top-2 z-40 max-w-[205px] sm:max-w-[235px] select-none rounded-lg border border-white/25 bg-slate-950/85 font-mono text-[9px] sm:text-[10px] leading-snug text-white shadow-xl backdrop-blur-sm"
+      className="fixed left-2 bottom-[148px] sm:left-auto sm:bottom-auto sm:right-2.5 sm:top-[60px] z-20 max-w-[205px] sm:max-w-[225px] select-none rounded-lg border border-white/20 bg-slate-950/88 font-mono text-[9px] sm:text-[10px] leading-snug text-white shadow-xl"
       style={{
         marginTop: 'env(safe-area-inset-top)',
         marginRight: 'env(safe-area-inset-right)',
+        marginLeft: 'env(safe-area-inset-left)',
       }}
     >
       <button

@@ -557,7 +557,12 @@ export function MobileDrivingControls({
           <ActionChip active={!!hud?.fpp} onClick={() => onTrigger('CAM_FPP')} label="FPP camera">
             FPP
           </ActionChip>
-          <ActionChip active={!hud?.fpp && !hud?.cinematic} onClick={() => onTrigger('CAM_TPP')} label="Third-person camera">
+          {hud?.vehicleName === 'AUTO 2' && (
+            <ActionChip active={!!hud?.pax} onClick={() => onTrigger('CAM_PAX')} label="Passenger FPP camera">
+              PAX
+            </ActionChip>
+          )}
+          <ActionChip active={!hud?.fpp && !hud?.pax && !hud?.cinematic} onClick={() => onTrigger('CAM_TPP')} label="Third-person camera">
             TPP
           </ActionChip>
           <ActionChip active={!!hud?.cinematic} onClick={() => onTrigger('CAM_CINE')} label="Cinematic camera">

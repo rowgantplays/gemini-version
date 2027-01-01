@@ -46,11 +46,29 @@ export interface ExternalWheelRig {
   spinRad: number
 }
 
+export interface ExternalHandlebarRig {
+  /** Dedicated rotating pivot placed at the real GLB handlebar stem in gltfScene space. */
+  pivot: THREE.Group
+  /** Exact left (+X) grip center relative to pivot (gltfScene unscaled metres). */
+  gripLeftLocal: THREE.Vector3
+  /** Exact right (-X) grip center relative to pivot (gltfScene unscaled metres). */
+  gripRightLocal: THREE.Vector3
+  /** Outward tangent direction along the left (+X) grip bar relative to pivot. */
+  gripAxisLeftLocal: THREE.Vector3
+  /** Outward tangent direction along the right (-X) grip bar relative to pivot. */
+  gripAxisRightLocal: THREE.Vector3
+  /** Maximum safe visual turn angle in radians so outer grips clear the cowl. */
+  maxTurnRad: number
+  /** Current smoothed handlebar yaw angle in radians. */
+  currentAngle: number
+}
+
 export interface LoadedExternalVehicleRig {
   root: THREE.Group
   innerGroup: THREE.Group
   gltfScene: THREE.Group
   wheels: ExternalWheelRig[]
+  handlebarRig: ExternalHandlebarRig | null
   animations: THREE.AnimationClip[]
   stats: ExternalVehicleModelStats
   detectedYawDeg: number
@@ -245,7 +263,41 @@ function repairAndOptimizeMaterials(gltfScene: THREE.Group, mobile: boolean, tri
       const looksLikeGlass = GLASS_RE.test(matName)
 
       if (looksLikeGlass && (mat.transparent || std.opacity < 0.92)) {
-        obj.renderOrder = 2
+        obj.renderOrder = 3
+        obj.castShadow = false
+        obj.receiveShadow = false
+        // Replace cloudy/double-layered GLB glass (like auto2 windscreen_glass) with crystal-clear automotive glass.
+        // Using FrontSide on thick glass meshes prevents 4-layer milky stacking while keeping exact original shape & thickness.
+        const isWindscreen = /windscreen|windshield/i.test(matName)
+        if (isWindscreen) {
+          const cleanGlass = new THREE.MeshPhysicalMaterial({
+            name: `${mat.name || 'windscreen'}_clean_clear`,
+            color: '#d8f0fa',
+            transparent: true,
+            opacity: 0.085,
+            roughness: 0.03,
+            metalness: 0.04,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.03,
+            reflectivity: 0.9,
+            envMapIntensity: 1.35,
+            depthWrite: false,
+            side: THREE.FrontSide,
+            fog: false,
+          })
+          if (Array.isArray(obj.material)) {
+            obj.material[i] = cleanGlass
+          } else {
+            obj.material = cleanGlass
+          }
+          if (!visitedMats.has(mat)) {
+            visitedMats.add(mat)
+            mat.dispose()
+          }
+          visitedMats.add(cleanGlass)
+          materialsFixed++
+          continue
+        }
       }
 
       if (visitedMats.has(mat)) continue
@@ -266,8 +318,10 @@ function repairAndOptimizeMaterials(gltfScene: THREE.Group, mobile: boolean, tri
       if (looksLikeGlass && (mat.transparent || std.opacity < 0.92)) {
         mat.transparent = true
         mat.depthWrite = false
-        mat.side = THREE.DoubleSide
-        if (std.opacity < 0.12) std.opacity = 0.32
+        mat.side = THREE.FrontSide
+        std.roughness = Math.min(std.roughness ?? 0.06, 0.08)
+        std.opacity = Math.max(0.08, Math.min(0.22, std.opacity))
+        std.fog = false
         materialsFixed++
       } else if (!looksLikeGlass && !hasAlphaMap && alphaTest <= 0 && (mat.transparent || std.opacity < 0.96)) {
         // Common Blender/Sketchfab export bug: solid paint/bodywork/panels marked BLEND or
@@ -633,6 +687,11 @@ const BUNDLED_BAKED_WHEEL_SLICES: Record<string, BakedWheelSliceSpec[]> = {
     { name: 'auto_wheel_rl', cx: -0.522, cy: 0.242, cz: -0.824, r: 0.242, hw: 0.082, cutR: 0.250, cutHW: 0.086, sideSign: -1, isFront: false, style: 'auto' },
     { name: 'auto_wheel_rr', cx:  0.523, cy: 0.242, cz: -0.825, r: 0.242, hw: 0.082, cutR: 0.250, cutHW: 0.086, sideSign:  1, isFront: false, style: 'auto' },
   ],
+  auto2: [
+    { name: 'auto2_wheel_f',  cx:  0.085, cy: 0.215, cz:  1.059, r: 0.215, hw: 0.068, cutR: 0.232, cutHW: 0.082, sideSign:  0, isFront: true,  style: 'auto' },
+    { name: 'auto2_wheel_rl', cx: -0.403, cy: 0.228, cz: -0.933, r: 0.228, hw: 0.075, cutR: 0.242, cutHW: 0.086, sideSign: -1, isFront: false, style: 'auto' },
+    { name: 'auto2_wheel_rr', cx:  0.425, cy: 0.228, cz: -0.977, r: 0.228, hw: 0.075, cutR: 0.242, cutHW: 0.086, sideSign:  1, isFront: false, style: 'auto' },
+  ],
   scooter: [
     { name: 'scooter_wheel_f', cx: 0.000, cy: 0.212, cz:  0.692, r: 0.212, hw: 0.048, cutR: 0.220, cutHW: 0.052, sideSign: 0, isFront: true,  style: 'scooter' },
     { name: 'scooter_wheel_r', cx: 0.000, cy: 0.212, cz: -0.654, r: 0.212, hw: 0.048, cutR: 0.220, cutHW: 0.052, sideSign: 0, isFront: false, style: 'scooter' },
@@ -939,12 +998,15 @@ function buildSubGeometryFromTris(
   const norm = srcGeo.getAttribute('normal')
   const uv = srcGeo.getAttribute('uv')
   const uv1 = srcGeo.getAttribute('uv1')
+  const color = srcGeo.getAttribute('color')
+  const colorSize = color ? color.itemSize : 0
   const nVerts = triIndices.length * 3
 
   const outPos = new Float32Array(nVerts * 3)
   const outNorm = norm ? new Float32Array(nVerts * 3) : null
   const outUv = uv ? new Float32Array(nVerts * 2) : null
   const outUv1 = uv1 ? new Float32Array(nVerts * 2) : null
+  const outColor = color && (colorSize === 3 || colorSize === 4) ? new Float32Array(nVerts * colorSize) : null
 
   for (let t = 0; t < triIndices.length; t++) {
     const tri = triIndices[t]
@@ -967,6 +1029,12 @@ function buildSubGeometryFromTris(
         outUv1[dst * 2] = uv1.getX(vi)
         outUv1[dst * 2 + 1] = uv1.getY(vi)
       }
+      if (outColor && color) {
+        outColor[dst * colorSize] = color.getX(vi)
+        outColor[dst * colorSize + 1] = color.getY(vi)
+        outColor[dst * colorSize + 2] = color.getZ(vi)
+        if (colorSize === 4) outColor[dst * colorSize + 3] = color.getW(vi)
+      }
     }
   }
 
@@ -976,6 +1044,7 @@ function buildSubGeometryFromTris(
   else out.computeVertexNormals()
   if (outUv) out.setAttribute('uv', new THREE.BufferAttribute(outUv, 2))
   if (outUv1) out.setAttribute('uv1', new THREE.BufferAttribute(outUv1, 2))
+  if (outColor) out.setAttribute('color', new THREE.BufferAttribute(outColor, colorSize))
   out.computeBoundingBox()
   out.computeBoundingSphere()
   return out
@@ -991,53 +1060,94 @@ function buildSubGeometryFromTris(
 function separateBakedWheelsFromMergedMesh(
   gltfScene: THREE.Group,
   cfg: ExternalVehicleModelConfig,
-): ExternalWheelRig[] {
+): { wheels: ExternalWheelRig[]; handlebarRig: ExternalHandlebarRig | null } {
   const isOfficialUrl =
     cfg.sourceKind === 'url' &&
     (cfg.sourceRef.endsWith('/auto.glb') ||
+      cfg.sourceRef.endsWith('/auto2.glb') ||
       cfg.sourceRef.endsWith('/scooter.glb') ||
       cfg.sourceRef.endsWith('/taxi.glb'))
   let specKey = cfg.vehicleId
-  if (cfg.sourceRef.endsWith('/auto.glb')) specKey = 'auto'
+  if (cfg.sourceRef.endsWith('/auto2.glb')) specKey = 'auto2'
+  else if (cfg.sourceRef.endsWith('/auto.glb')) specKey = 'auto'
   else if (cfg.sourceRef.endsWith('/scooter.glb')) specKey = 'scooter'
   else if (cfg.sourceRef.endsWith('/taxi.glb')) specKey = 'modern'
 
   const slices = BUNDLED_BAKED_WHEEL_SLICES[specKey]
-  if (!slices || slices.length === 0) return []
+  if (!slices || slices.length === 0) return { wheels: [], handlebarRig: null }
 
   const meshes: THREE.Mesh[] = []
   gltfScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh && !HELPER_RE.test(obj.name)) meshes.push(obj)
   })
-  if (meshes.length !== 1) return []
-  const srcMesh = meshes[0]
+  // Allow single-mesh GLBs (auto, scooter, taxi) OR multi-primitive auto2 (body + transparent glass)
+  if (meshes.length === 0) return { wheels: [], handlebarRig: null }
+  if (specKey !== 'auto2' && meshes.length !== 1) return { wheels: [], handlebarRig: null }
+  let srcMesh = meshes[0]
+  if (meshes.length > 1) {
+    let bestCount = -1
+    for (const m of meshes) {
+      const mMat = Array.isArray(m.material) ? m.material[0] : m.material
+      const matLabel = `${m.name} ${mMat?.name || ''}`
+      if (GLASS_RE.test(matLabel)) continue
+      const pAttr = (m.geometry as THREE.BufferGeometry | undefined)?.getAttribute('position')
+      if (pAttr && pAttr.count > bestCount) {
+        bestCount = pAttr.count
+        srcMesh = m
+      }
+    }
+  }
   const srcGeo = srcMesh.geometry as THREE.BufferGeometry | undefined
-  if (!srcGeo) return []
+  if (!srcGeo) return { wheels: [], handlebarRig: null }
   const pos = srcGeo.getAttribute('position')
-  if (!pos || pos.count < 100) return []
-  if (!srcGeo.boundingBox) srcGeo.computeBoundingBox()
-  const bb = srcGeo.boundingBox
-  if (!bb) return []
-  const size = bb.getSize(new THREE.Vector3())
-  const expectLen = specKey === 'auto' ? 2.65 : specKey === 'scooter' ? 1.8 : 4.0
-  if (!isOfficialUrl && (size.z < expectLen * 0.72 || size.z > expectLen * 1.32)) return []
-  if (size.z < expectLen * 0.7 || size.z > expectLen * 1.35 || Math.abs(bb.min.y) > 0.2) return []
+  const col = srcGeo.getAttribute('color')
+  if (!pos || pos.count < 100) return { wheels: [], handlebarRig: null }
 
-  const parent = srcMesh.parent
-  if (!parent) return []
+  // Transform mesh vertices into gltfScene space so quantized node transforms (scale/translation) align exactly with slices
+  const meshToScene = computeRelativeMatrix(srcMesh, gltfScene, new THREE.Matrix4())
+  const _p0 = new THREE.Vector3()
+  const _p1 = new THREE.Vector3()
+  const _p2 = new THREE.Vector3()
+  const sceneBb = new THREE.Box3()
+  if (!srcGeo.boundingBox) srcGeo.computeBoundingBox()
+  if (!srcGeo.boundingBox) return { wheels: [], handlebarRig: null }
+  sceneBb.copy(srcGeo.boundingBox).applyMatrix4(meshToScene)
+  const size = sceneBb.getSize(new THREE.Vector3())
+  const expectLen = specKey === 'auto' || specKey === 'auto2' ? 2.64 : specKey === 'scooter' ? 1.8 : 4.0
+  if (!isOfficialUrl && (size.z < expectLen * 0.72 || size.z > expectLen * 1.32)) return { wheels: [], handlebarRig: null }
+  if (size.z < expectLen * 0.7 || size.z > expectLen * 1.35 || Math.abs(sceneBb.min.y) > 0.2) return { wheels: [], handlebarRig: null }
 
   const triCount = srcGeo.index ? Math.floor(srcGeo.index.count / 3) : Math.floor(pos.count / 3)
   const bodyTris: number[] = []
+  const handlebarTris: number[] = []
   const removedCounts = slices.map(() => 0)
+  const extractAuto2Handlebar = specKey === 'auto2'
+
+  const isOrangeVert = (vi: number): boolean => {
+    if (!col) return false
+    const r = col.getX(vi)
+    const g = col.getY(vi)
+    const b = col.getZ(vi)
+    return r > 0.3 && r > g * 1.45 && r > b * 2.0
+  }
+  // Measured directly from auto2.glb quantized cross-sections (2 cm clean air gap behind handlebar at Z=0.63..0.65)
+  const isAuto2HandlebarVert = (x: number, y: number, z: number): boolean => {
+    if (z < 0.46 || z > 0.632 || Math.abs(x) > 0.47) return false
+    if (Math.abs(x) > 0.14) return y >= 1.135 && y <= 1.31
+    return y >= 1.14 && y <= 1.31 && z <= 0.625
+  }
 
   const idx = srcGeo.index
   for (let f = 0; f < triCount; f++) {
     const i0 = idx ? idx.getX(f * 3) : f * 3
     const i1 = idx ? idx.getX(f * 3 + 1) : f * 3 + 1
     const i2 = idx ? idx.getX(f * 3 + 2) : f * 3 + 2
-    const x0 = pos.getX(i0), y0 = pos.getY(i0), z0 = pos.getZ(i0)
-    const x1 = pos.getX(i1), y1 = pos.getY(i1), z1 = pos.getZ(i1)
-    const x2 = pos.getX(i2), y2 = pos.getY(i2), z2 = pos.getZ(i2)
+    _p0.set(pos.getX(i0), pos.getY(i0), pos.getZ(i0)).applyMatrix4(meshToScene)
+    _p1.set(pos.getX(i1), pos.getY(i1), pos.getZ(i1)).applyMatrix4(meshToScene)
+    _p2.set(pos.getX(i2), pos.getY(i2), pos.getZ(i2)).applyMatrix4(meshToScene)
+    const x0 = _p0.x, y0 = _p0.y, z0 = _p0.z
+    const x1 = _p1.x, y1 = _p1.y, z1 = _p1.z
+    const x2 = _p2.x, y2 = _p2.y, z2 = _p2.z
     const tx = (x0 + x1 + x2) / 3
     const ty = (y0 + y1 + y2) / 3
     const tz = (z0 + z1 + z2) / 3
@@ -1063,19 +1173,72 @@ function separateBakedWheelsFromMergedMesh(
       }
     }
 
-    if (!insideTyre) bodyTris.push(f)
+    if (insideTyre) continue
+
+    if (
+      extractAuto2Handlebar &&
+      isAuto2HandlebarVert(tx, ty, tz) &&
+      isAuto2HandlebarVert(x0, y0, z0) &&
+      isAuto2HandlebarVert(x1, y1, z1) &&
+      isAuto2HandlebarVert(x2, y2, z2) &&
+      !isOrangeVert(i0) &&
+      !isOrangeVert(i1) &&
+      !isOrangeVert(i2)
+    ) {
+      handlebarTris.push(f)
+      continue
+    }
+
+    bodyTris.push(f)
   }
 
   // Require every wheel slot to have actually intersected genuine tyre geometry
-  if (removedCounts.some((c) => c < 120)) return []
+  if (removedCounts.some((c) => c < 120)) return { wheels: [], handlebarRig: null }
 
-  // Replace single merged mesh with strictly static body mesh (zero mudguard/chassis rotation!)
+  // Replace body mesh with strictly static geometry (zero mudguard/chassis rotation!)
   const bodyGeo = buildSubGeometryFromTris(srcGeo, bodyTris, 0, 0, 0)
   srcMesh.geometry = bodyGeo
   srcMesh.name = `${specKey}_chassis_static`
   srcMesh.frustumCulled = false
 
-  // Mount perfectly circular realistic lathe tyres + rims + spokes at exact measured axle centers
+  // Extract the REAL original auto2.glb handlebar into a dedicated rotating pivot at its stem!
+  let handlebarRig: ExternalHandlebarRig | null = null
+  if (extractAuto2Handlebar && handlebarTris.length >= 250) {
+    const pivX = 0.005
+    const pivY = 1.21
+    const pivZ = 0.585
+    const handlebarGeo = buildSubGeometryFromTris(srcGeo, handlebarTris, 0, 0, 0)
+    handlebarGeo.applyMatrix4(meshToScene)
+    handlebarGeo.translate(-pivX, -pivY, -pivZ)
+    handlebarGeo.computeBoundingBox()
+    handlebarGeo.computeBoundingSphere()
+
+    const handlebarMesh = new THREE.Mesh(handlebarGeo, srcMesh.material)
+    handlebarMesh.name = 'auto2_original_handlebar_mesh'
+    handlebarMesh.castShadow = srcMesh.castShadow
+    handlebarMesh.receiveShadow = srcMesh.receiveShadow
+    handlebarMesh.frustumCulled = false
+
+    const pivot = new THREE.Group()
+    pivot.name = 'auto2_handlebar_steerPivot'
+    pivot.position.set(pivX, pivY, pivZ)
+    pivot.add(handlebarMesh)
+    gltfScene.add(pivot)
+
+    handlebarRig = {
+      pivot,
+      // Measured directly in auto2.glb gltfScene space: +X is driver's LEFT, -X is driver's RIGHT!
+      gripLeftLocal: new THREE.Vector3(0.398 - pivX, 1.233 - pivY, 0.557 - pivZ),
+      gripRightLocal: new THREE.Vector3(-0.392 - pivX, 1.201 - pivY, 0.535 - pivZ),
+      gripAxisLeftLocal: new THREE.Vector3(1, -0.095, -0.262).normalize(),
+      gripAxisRightLocal: new THREE.Vector3(-1, -0.187, -0.164).normalize(),
+      // ±0.38 rad (~21.8°) swings outer tips ~0.15 m while staying cleanly clear of front cowl at Z=0.715
+      maxTurnRad: 0.38,
+      currentAngle: 0,
+    }
+  }
+
+  // Mount perfectly circular realistic lathe tyres + rims + spokes at exact measured axle centers in gltfScene space
   const rigs: ExternalWheelRig[] = []
   for (let wi = 0; wi < slices.length; wi++) {
     const s = slices[wi]
@@ -1091,13 +1254,12 @@ function separateBakedWheelsFromMergedMesh(
     const steerPivot = new THREE.Group()
     steerPivot.name = `${s.name}_steerPivot`
     steerPivot.position.set(s.cx, s.cy, s.cz)
-    steerPivot.position.applyMatrix4(srcMesh.matrix)
 
     const spinPivot = new THREE.Group()
     spinPivot.name = `${s.name}_spinPivot`
     spinPivot.add(wheelAssembly)
     steerPivot.add(spinPivot)
-    parent.add(steerPivot)
+    gltfScene.add(steerPivot)
 
     rigs.push({
       name: s.name,
@@ -1110,7 +1272,7 @@ function separateBakedWheelsFromMergedMesh(
   }
 
   srcGeo.dispose()
-  return rigs
+  return { wheels: rigs, handlebarRig }
 }
 
 /**
@@ -1152,8 +1314,11 @@ export function buildExternalVehicleRig(
   // If the GLB is a single merged Tripo3D mesh (like bundled auto.glb, scooter.glb, taxi.glb),
   // surgically split the actual tyre triangles into independent steer/spin wheel pivots!
   let wheels = buildWheelRigs(gltfScene, unscaledSize)
+  let handlebarRig: ExternalHandlebarRig | null = null
   if (wheels.length === 0) {
-    wheels = separateBakedWheelsFromMergedMesh(gltfScene, cfg)
+    const split = separateBakedWheelsFromMergedMesh(gltfScene, cfg)
+    wheels = split.wheels
+    handlebarRig = split.handlebarRig
   }
 
   // Automatically detect front direction (+Z, -Z, +X, -X) using multi-signal category-aware heuristics
@@ -1304,6 +1469,11 @@ export function buildExternalVehicleRig(
       w.steerPivot.rotation.y = w.isFront ? clampedSteer : 0
       w.spinPivot.rotation.x = spinRad
     }
+    if (handlebarRig) {
+      const barAngle = Math.max(-handlebarRig.maxTurnRad, Math.min(handlebarRig.maxTurnRad, clampedSteer * 0.88))
+      handlebarRig.currentAngle = barAngle
+      handlebarRig.pivot.rotation.y = barAngle
+    }
   }
 
   const advanceWheels = (linearSpeedMs: number, steerRad: number, dt: number) => {
@@ -1316,6 +1486,16 @@ export function buildExternalVehicleRig(
         w.spinRad += (linearSpeedMs * dt) / Math.max(0.12, w.radius)
       }
       w.spinPivot.rotation.x = w.spinRad
+    }
+    if (handlebarRig) {
+      const targetBar = Math.max(-handlebarRig.maxTurnRad, Math.min(handlebarRig.maxTurnRad, clampedSteer * 0.88))
+      if (dt > 0) {
+        const k = 1 - Math.exp(-15 * Math.min(dt, 0.05))
+        handlebarRig.currentAngle += (targetBar - handlebarRig.currentAngle) * k
+      } else {
+        handlebarRig.currentAngle = targetBar
+      }
+      handlebarRig.pivot.rotation.y = handlebarRig.currentAngle
     }
   }
 
@@ -1355,6 +1535,7 @@ export function buildExternalVehicleRig(
     innerGroup,
     gltfScene,
     wheels,
+    handlebarRig,
     animations: gltf.animations ?? [],
     stats,
     detectedYawDeg: autoYaw.yawDeg,

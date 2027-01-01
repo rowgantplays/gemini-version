@@ -8,6 +8,8 @@ export interface PlayerAudioAndCamPrefs {
   preferredCam: PreferredCameraMode
   navVoiceEnabled: boolean
   navVoiceVolume: number // 0..1
+  showGpsStats: boolean
+  orderSoundEnabled: boolean
 }
 
 export const PREFS_STORAGE_KEY = 'blr-player-prefs-v1'
@@ -18,6 +20,8 @@ export const DEFAULT_PLAYER_PREFS: PlayerAudioAndCamPrefs = {
   preferredCam: 'tpp',
   navVoiceEnabled: true,
   navVoiceVolume: 0.85,
+  showGpsStats: false,
+  orderSoundEnabled: true,
 }
 
 export function loadPlayerPrefs(): PlayerAudioAndCamPrefs {
@@ -36,6 +40,8 @@ export function loadPlayerPrefs(): PlayerAudioAndCamPrefs {
       preferredCam: cam,
       navVoiceEnabled: typeof p.navVoiceEnabled === 'boolean' ? p.navVoiceEnabled : DEFAULT_PLAYER_PREFS.navVoiceEnabled,
       navVoiceVolume: typeof p.navVoiceVolume === 'number' ? Math.max(0, Math.min(1, p.navVoiceVolume)) : DEFAULT_PLAYER_PREFS.navVoiceVolume,
+      showGpsStats: typeof p.showGpsStats === 'boolean' ? p.showGpsStats : DEFAULT_PLAYER_PREFS.showGpsStats,
+      orderSoundEnabled: typeof p.orderSoundEnabled === 'boolean' ? p.orderSoundEnabled : DEFAULT_PLAYER_PREFS.orderSoundEnabled,
     }
   } catch {
     return { ...DEFAULT_PLAYER_PREFS }

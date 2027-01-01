@@ -25,6 +25,7 @@ import {
 } from './catalog'
 import { ShowroomModal } from './Showroom'
 import { VehicleModelManagerModal } from './src/components/VehicleModelManagerModal'
+import { FppCameraLiveDrawer } from './src/components/FppCameraPanel'
 import { CareerModal } from './CareerModal'
 import { SmartphoneModal } from './SmartphoneModal'
 import { ShopInteriorModal, type ShopProduct } from './ShopInterior'
@@ -485,8 +486,10 @@ export default function App() {
   }, [bankWallet])
   const [garage, setGarage] = useState<GarageSave>(() => {
     const saved = read<Partial<GarageSave>>('blr-garage-v2', {})
+    const ownedList = saved.owned?.length ? saved.owned : DEFAULT_GARAGE.owned
+    const withAuto2 = ownedList.includes('auto2') ? ownedList : [...ownedList, 'auto2']
     return {
-      owned: saved.owned?.length ? saved.owned : DEFAULT_GARAGE.owned,
+      owned: withAuto2,
       selectedId: saved.selectedId ?? DEFAULT_GARAGE.selectedId,
       states: { ...DEFAULT_GARAGE.states, ...(saved.states ?? {}) },
       jobs: { ...DEFAULT_GARAGE.jobs, ...(saved.jobs ?? {}) },
@@ -2707,6 +2710,36 @@ export default function App() {
     return () => clearInterval(id)
   }, [job, phoneOpen, pauseMenu, activeDispatch, menu, appHidden, dispatchSave, freeVehicleId, garage.selectedId])
 
+  // Optional gentle two-tone chime when a new incoming order pops up
+  useEffect(() => {
+    if (!jobAlertOffer || !playerPrefs.orderSoundEnabled || muted || phoneOpen || pauseMenu || menu) return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const vol = Math.max(0.02, Math.min(0.18, playerPrefs.soundVolume * 0.14))
+      const tone = (freq: number, start: number, dur: number) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, now + start)
+        gain.gain.setValueAtTime(0.0001, now + start)
+        gain.gain.exponentialRampToValueAtTime(vol, now + start + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(now + start)
+        osc.stop(now + start + dur + 0.02)
+      }
+      tone(660, 0, 0.14)
+      tone(880, 0.12, 0.22)
+      window.setTimeout(() => { void ctx.close().catch(() => undefined) }, 480)
+    } catch {
+      // Ignore audio autoplay / context errors safely
+    }
+  }, [jobAlertOffer?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleDistrictDrive = useCallback(
     (d: KarnatakaDistrict) => {
       start('Free', undefined, [d.x, d.z + (d.id === 1 ? 10 : 0)])
@@ -3086,7 +3119,7 @@ export default function App() {
         )}
       </Canvas>
       {gfx.showPerfOverlay && <PerfOverlay sample={perfSample} preset={gfx.preset} />}
-      {osmState && !menu && (
+      {osmState && !menu && playerPrefs.showGpsStats && (
         <TrafficDebugHud
           aiTrafficEnabled={aiTrafficEnabled}
           onEnableTraffic={() => {
@@ -3151,6 +3184,13 @@ export default function App() {
           phoneAlert={!!jobAlertOffer}
         />
       )}
+
+      {/* Live collapsible FPP Camera Adjustment Drawer (mobile, tablet & desktop) */}
+      <FppCameraLiveDrawer
+        vehicleId={activeVehicle.id}
+        viewMode={hud?.pax ? 'passenger' : 'driver'}
+        visible={!menu && !pauseMenu && !onFoot && !showroomOpen && !phoneOpen && !careerOpen && !companyOpen && (!!hud?.fpp || !!hud?.pax)}
+      />
 
       {/* On-Foot GTA-style Character HUD, Swimming Oxygen, Wanted Stars & Contextual Action Buttons */}
       {onFoot && !menu && !pauseMenu && !phoneOpen && !activeShop && (
@@ -3340,40 +3380,60 @@ export default function App() {
         )
       })()}
 
-      {/* Incoming Smartphone Job Notification Toast */}
+      {/* Incoming Smartphone Order Notification (compact right-side panel clear of windshield & controls) */}
       {job && jobAlertOffer && !phoneOpen && !pauseMenu && !menu && !activeDispatch && !onFoot && (
         <div
-          className="pointer-events-auto fixed bottom-[168px] sm:bottom-28 left-1/2 z-30 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 sm:gap-2.5 rounded-2xl border border-amber-400/75 bg-slate-950/95 px-3 sm:px-3.5 py-2 text-xs text-white shadow-2xl"
+          role="region"
+          aria-label="Incoming order alert"
+          className="pointer-events-auto fixed right-2 top-[146px] sm:right-3 sm:top-[156px] z-30 w-[212px] sm:w-[238px] rounded-2xl border border-amber-400/75 bg-slate-950/94 p-2.5 text-xs text-white shadow-2xl"
+          style={{
+            marginTop: 'env(safe-area-inset-top)',
+            marginRight: 'env(safe-area-inset-right)',
+          }}
         >
-          <span className="text-lg">{jobAlertOffer.kind === 'Delivery' ? '🍔' : jobAlertOffer.kind === 'BikeTaxi' ? '🛵' : jobAlertOffer.kind === 'Auto' ? '🛺' : '🚕'}</span>
-          <div className="min-w-0">
-            <div className="truncate font-black text-amber-300">{jobAlertOffer.title}</div>
-            <div className="truncate text-[10px] text-slate-300">
-              {jobAlertOffer.distanceM}m · ₹{jobAlertOffer.baseFare} + ₹{jobAlertOffer.potentialTip} tip
+          <div className="flex items-start gap-2">
+            <span className="shrink-0 text-base leading-none mt-0.5">
+              {jobAlertOffer.kind === 'Delivery' ? '🍔' : jobAlertOffer.kind === 'BikeTaxi' ? '🛵' : jobAlertOffer.kind === 'Auto' ? '🛺' : '🚕'}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-black text-amber-300 leading-tight">{jobAlertOffer.title}</div>
+              <div className="truncate text-[10px] text-slate-300 mt-0.5 tabular-nums">
+                {jobAlertOffer.distanceM}m · ₹{jobAlertOffer.baseFare} + ₹{jobAlertOffer.potentialTip} tip
+              </div>
             </div>
+            <button
+              type="button"
+              aria-label={playerPrefs.orderSoundEnabled ? 'Mute order alert sound' : 'Enable order alert sound'}
+              title={playerPrefs.orderSoundEnabled ? 'Mute order alert sound' : 'Enable order alert sound'}
+              onClick={() => setPlayerPrefs((p) => ({ ...p, orderSoundEnabled: !p.orderSoundEnabled }))}
+              className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/20"
+            >
+              {playerPrefs.orderSoundEnabled ? '🔔' : '🔕'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => handleAcceptOffer(jobAlertOffer)}
-            className="shrink-0 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[10px] font-black text-black hover:bg-emerald-400"
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            onClick={() => setPhoneOpen(true)}
-            className="shrink-0 rounded-lg bg-white/15 px-2 py-1.5 text-[10px] font-bold hover:bg-white/25"
-          >
-            Phone
-          </button>
-          <button
-            type="button"
-            aria-label="Dismiss job alert"
-            onClick={() => setJobAlertOffer(null)}
-            className="shrink-0 px-1 text-slate-400 hover:text-white"
-          >
-            ×
-          </button>
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleAcceptOffer(jobAlertOffer)}
+              className="min-h-[30px] rounded-lg bg-emerald-500 px-1.5 text-[10px] font-black text-slate-950 hover:bg-emerald-400 active:scale-95 transition"
+            >
+              Accept
+            </button>
+            <button
+              type="button"
+              onClick={() => setJobAlertOffer(null)}
+              className="min-h-[30px] rounded-lg bg-rose-600/85 px-1.5 text-[10px] font-black text-white hover:bg-rose-500 active:scale-95 transition"
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhoneOpen(true)}
+              className="min-h-[30px] rounded-lg bg-white/15 px-1.5 text-[10px] font-bold text-slate-100 hover:bg-white/25 active:scale-95 transition"
+            >
+              Phone
+            </button>
+          </div>
         </div>
       )}
 
@@ -3449,6 +3509,8 @@ export default function App() {
           voiceEnabled={playerPrefs.navVoiceEnabled}
           onToggleVoice={() => setPlayerPrefs((p) => ({ ...p, navVoiceEnabled: !p.navVoiceEnabled }))}
           onClearManualDest={() => setManualDest(null)}
+          showStats={playerPrefs.showGpsStats}
+          speedKmh={hud.speed}
         />
       )}
 
@@ -3542,8 +3604,11 @@ export default function App() {
                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Camera &amp; Vehicle
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className={`grid gap-1.5 ${activeVehicle.id === 'auto2' ? 'grid-cols-4' : 'grid-cols-3'}`}>
                     <Btn onClick={() => { triggerDriveKey('CAM_FPP'); setPauseMenu('') }}>FPP</Btn>
+                    {activeVehicle.id === 'auto2' && (
+                      <Btn onClick={() => { triggerDriveKey('CAM_PAX'); setPauseMenu('') }}>Passenger</Btn>
+                    )}
                     <Btn onClick={() => { triggerDriveKey('CAM_TPP'); setPauseMenu('') }}>3rd Person</Btn>
                     <Btn onClick={() => { triggerDriveKey('CAM_CINE'); setPauseMenu('') }}>Cinematic</Btn>
                   </div>
@@ -3648,6 +3713,10 @@ export default function App() {
           onToggleNavVoice={() => setPlayerPrefs((p) => ({ ...p, navVoiceEnabled: !p.navVoiceEnabled }))}
           navVoiceVolume={playerPrefs.navVoiceVolume}
           onNavVoiceVolumeChange={(v) => setPlayerPrefs((p) => ({ ...p, navVoiceVolume: v }))}
+          showGpsStats={playerPrefs.showGpsStats}
+          onToggleGpsStats={() => setPlayerPrefs((p) => ({ ...p, showGpsStats: !p.showGpsStats }))}
+          orderSoundEnabled={playerPrefs.orderSoundEnabled}
+          onToggleOrderSound={() => setPlayerPrefs((p) => ({ ...p, orderSoundEnabled: !p.orderSoundEnabled }))}
           preferredCam={playerPrefs.preferredCam}
           onPreferredCamChange={(cam) => setPlayerPrefs((p) => ({ ...p, preferredCam: cam }))}
           onSetVehicleSpeed={handleSetVehicleSpeed}

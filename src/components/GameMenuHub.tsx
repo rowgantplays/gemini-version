@@ -4,6 +4,7 @@ import appLogo from '../assets/images/rickshaw_app_icon_1798357360995.jpg'
 import { MapView } from '../../gps'
 import { GraphicsSettingsPanel } from '../../GraphicsSettingsPanel'
 import { ControlCustomization, DEFAULT_CONTROL_CONFIG, type ControlConfig } from '../../mobileControls'
+import { FppCameraSettingsPanel } from './FppCameraPanel'
 import { JOB_META, VEHICLE_CATALOG, getVehicleDef, type GarageSave, type VehicleDef } from '../../catalog'
 import { CHAPTER_INFO, type CareerSave } from '../../career'
 import type { PlayerProfile } from '../../company'
@@ -62,6 +63,10 @@ export interface GameMenuHubProps {
   onToggleNavVoice: () => void
   navVoiceVolume: number
   onNavVoiceVolumeChange: (v: number) => void
+  showGpsStats: boolean
+  onToggleGpsStats: () => void
+  orderSoundEnabled: boolean
+  onToggleOrderSound: () => void
   preferredCam: PreferredCameraMode
   onPreferredCamChange: (cam: PreferredCameraMode) => void
   aiTrafficEnabled: boolean
@@ -287,6 +292,10 @@ export function GameMenuHub(props: GameMenuHubProps) {
     onToggleNavVoice,
     navVoiceVolume,
     onNavVoiceVolumeChange,
+    showGpsStats,
+    onToggleGpsStats,
+    orderSoundEnabled,
+    onToggleOrderSound,
     preferredCam,
     onPreferredCamChange,
     aiTrafficEnabled,
@@ -1190,6 +1199,36 @@ export function GameMenuHub(props: GameMenuHubProps) {
                   {navVoiceEnabled ? 'Voice On' : 'Voice Off'}
                 </button>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={onToggleOrderSound}
+                  className={`flex min-h-[40px] items-center justify-between gap-2 rounded-lg border px-3 text-xs font-bold transition ${
+                    orderSoundEnabled
+                      ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/12'
+                  }`}
+                >
+                  <span>Order Alert Sound</span>
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-black ${orderSoundEnabled ? 'bg-amber-400 text-slate-950' : 'bg-white/15 text-slate-300'}`}>
+                    {orderSoundEnabled ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleGpsStats}
+                  className={`flex min-h-[40px] items-center justify-between gap-2 rounded-lg border px-3 text-xs font-bold transition ${
+                    showGpsStats
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/12'
+                  }`}
+                >
+                  <span>GPS &amp; Trip Statistics</span>
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-black ${showGpsStats ? 'bg-emerald-400 text-slate-950' : 'bg-white/15 text-slate-300'}`}>
+                    {showGpsStats ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Camera & Traffic Quick Controls */}
@@ -1261,6 +1300,14 @@ export function GameMenuHub(props: GameMenuHubProps) {
                   Open Vehicle Speed Settings (20–350 km/h) →
                 </button>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-400/30 bg-slate-900/75 p-4 space-y-3">
+              <SectionHeading
+                title="FPP Camera Settings"
+                desc="Live height, forward/back, left/right, pitch, FOV & zoom sliders saved separately for Auto 1, Auto 2, Driver FPP, and Passenger FPP."
+              />
+              <FppCameraSettingsPanel initialVehicleId="auto2" initialViewMode="driver" />
             </div>
 
             <div className="rounded-xl border border-white/10 bg-slate-900/75 p-4">

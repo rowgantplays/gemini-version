@@ -40,6 +40,10 @@ export interface CockpitTelemetry {
   handbrake: number // 0..1
   lookYaw: number // radians (head-look left/right)
   lookPitch: number // radians (head-look up/down)
+  odometerKm?: number
+  nextTurn?: string
+  maneuver?: string
+  isReversing?: boolean
 }
 
 const _rearPos = new Vector3()

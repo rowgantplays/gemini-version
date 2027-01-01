@@ -116,12 +116,20 @@ export function SmartphoneModal({
     setTab((prev) => (allowedTabs.includes(prev) ? prev : defaultTab))
   }, [allowedTabs, defaultTab])
 
-  // Switch to requested initial tab whenever the modal opens
+  // Switch to requested initial tab whenever the modal opens & clear stale bank notices
   useEffect(() => {
-    if (open && initialTab && allowedTabs.includes(initialTab)) {
-      setTab(initialTab)
+    if (open) {
+      setBankMsg('')
+      if (initialTab && allowedTabs.includes(initialTab)) {
+        setTab(initialTab)
+      }
     }
   }, [open, initialTab, allowedTabs])
+
+  // Clear stale bank messages whenever switching phone tabs
+  useEffect(() => {
+    setBankMsg('')
+  }, [tab])
 
   // Keep bus arrivals & countdowns ticking live while phone is open
   useEffect(() => {
@@ -156,24 +164,31 @@ export function SmartphoneModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-3"
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+      }}
       onClick={onClose}
     >
-      {/* Sleek Smartphone Bezel Frame */}
+      {/* Sleek Smartphone Bezel Frame (responsive for short landscape phones, portrait, tablet & desktop) */}
       <div
-        className="flex h-[88vh] max-h-[680px] w-full max-w-[390px] flex-col overflow-hidden rounded-[2rem] border-[5px] border-slate-800 bg-slate-950 text-white shadow-2xl"
+        className="flex h-[92dvh] max-h-[680px] w-full max-w-[400px] flex-col overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] border-4 sm:border-[5px] border-slate-800 bg-slate-950 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Status Bar & Dynamic Notch */}
-        <div className="flex items-center justify-between bg-slate-900 px-5 py-2 text-[11px] font-bold text-slate-200">
-          <span>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-          <div className="h-3.5 w-20 rounded-full bg-black" />
+        <div className="flex shrink-0 items-center justify-between gap-2 bg-slate-900 px-3.5 sm:px-5 py-1.5 sm:py-2 text-[11px] font-bold text-slate-200">
+          <span className="tabular-nums">{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+          <div className="hidden sm:block h-3.5 w-20 rounded-full bg-black" />
           <div className="flex items-center gap-2">
-            <span className="text-amber-300">★ {dispatchSave.rating.toFixed(1)}</span>
+            <span className="text-amber-300 tabular-nums">★ {dispatchSave.rating.toFixed(1)}</span>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md bg-white/15 px-2 py-0.5 text-[10px] hover:bg-white/25"
+              aria-label="Close phone"
+              className="min-h-[32px] rounded-lg bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25 active:scale-95 transition"
             >
               Close
             </button>
@@ -182,17 +197,21 @@ export function SmartphoneModal({
 
         {/* Active Trip Banner inside Phone */}
         {activeJob && (
-          <div className="flex items-center justify-between border-b border-amber-400/30 bg-emerald-950 px-3.5 py-2 text-[11px]">
+          <div className="flex shrink-0 items-center justify-between border-b border-amber-400/30 bg-emerald-950 px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px]">
             <div className="min-w-0 pr-2">
               <div className="truncate font-black text-amber-300">{activeJob.title}</div>
               <div className="truncate text-emerald-100/85">
-                {activeJob.stage === 'to_pickup' ? `Pickup: ${activeJob.pickupName}` : `Drop: ${activeJob.dropoffName}`}
+                {activeJob.stage === 'boarding'
+                  ? `Boarding at ${activeJob.pickupName}`
+                  : activeJob.stage === 'to_pickup'
+                    ? `Pickup: ${activeJob.pickupName}`
+                    : `Drop: ${activeJob.dropoffName}`}
               </div>
             </div>
             <button
               type="button"
               onClick={onCancelJob}
-              className="shrink-0 rounded-lg bg-rose-700/80 px-2.5 py-1 text-[10px] font-bold hover:bg-rose-600"
+              className="min-h-[32px] shrink-0 rounded-lg bg-rose-700/85 px-2.5 text-[10px] font-bold hover:bg-rose-600"
             >
               Cancel
             </button>
@@ -200,7 +219,7 @@ export function SmartphoneModal({
         )}
 
         {/* Main Screen Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-slate-950 p-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-950 p-2.5 sm:p-3">
           {tab === 'rides' && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -220,7 +239,6 @@ export function SmartphoneModal({
               <div className="space-y-2">
                 {filteredRides.map((offer) => {
                   const locked = level < offer.minLevel
-                  const matching = true
                   return (
                     <div
                       key={offer.id}
@@ -596,12 +614,14 @@ export function SmartphoneModal({
               </div>
 
               {/* Live GPS Map inside Smartphone */}
-              <div className="flex flex-col items-center rounded-xl border border-slate-800 bg-slate-900 p-2">
+              <div className="flex flex-col items-center overflow-hidden rounded-xl border border-slate-800 bg-slate-900 p-2">
                 <div className="mb-1 flex w-full justify-between text-[10px] font-bold text-slate-300">
                   <span>Live City GPS</span>
                   <span className="text-amber-300">★ {dispatchSave.rating.toFixed(1)} ({dispatchSave.ratingCount})</span>
                 </div>
-                <MapView size={210} me={playerPos} target={activeTarget} path={activePath} />
+                <div className="flex w-full justify-center overflow-hidden max-w-full">
+                  <MapView size={188} me={playerPos} target={activeTarget} path={activePath} />
+                </div>
               </div>
 
               {/* Recent Trip History */}
@@ -636,14 +656,14 @@ export function SmartphoneModal({
 
         {/* Bottom Phone App Dock (strictly filtered to current vehicle category) */}
         <div
-          className="grid border-t border-slate-800 bg-slate-900 px-1 py-1.5"
+          className="grid shrink-0 border-t border-slate-800 bg-slate-900 px-1 py-1 sm:py-1.5 gap-0.5"
           style={{ gridTemplateColumns: `repeat(${allowedTabs.length}, minmax(0, 1fr))` }}
         >
           {(
             [
               ['rides', vehicleCategory === 'bike' ? 'Bike Taxi' : vehicleCategory === 'auto' ? 'Auto' : 'Taxi', vehicleCategory === 'bike' ? '🏍️' : vehicleCategory === 'auto' ? '🛺' : '🚕'],
               ['food', 'Delivery', '🍔'],
-              ['bus', 'Bus Routes', '🚌'],
+              ['bus', 'Bus', '🚌'],
               ['bank', 'Bank/UPI', '💳'],
               ['wallet', 'Stats', '📊'],
             ] as const
@@ -654,12 +674,12 @@ export function SmartphoneModal({
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`flex flex-col items-center rounded-xl py-1 text-[10px] font-bold transition ${
+                className={`flex min-h-[46px] min-w-0 flex-col items-center justify-center rounded-xl px-1 py-1 text-[10px] font-bold transition ${
                   tab === id ? 'bg-amber-400/15 text-amber-300' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <span className="text-base leading-none">{icon}</span>
-                <span className="mt-0.5">{label}</span>
+                <span className="mt-0.5 w-full truncate whitespace-nowrap text-center">{label}</span>
               </button>
             ))}
         </div>

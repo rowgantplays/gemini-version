@@ -162,11 +162,13 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
     </group>
   )
 
+  const isAuto2Loading = def.id === 'auto2' && (extModel.status === 'loading' || extModel.status === 'none')
+
   return (
     <group ref={grp} scale={scale} position={[0, 0.02, 0]}>
       {useExtGlb && extModel.rig ? (
         <primitive object={extModel.rig.root} />
-      ) : (
+      ) : isAuto2Loading ? null : (
         <>
           {glbRig && tintedMat && (
             <>
@@ -205,7 +207,7 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
           )}
         </>
       )}
-      {!(useExtGlb && extModel.config?.hideBuiltInLights) && (
+      {!isAuto2Loading && !(useExtGlb && extModel.config?.hideBuiltInLights) && (
         <>
           {lightLayout.headlights.map((m, i) => renderShowroomLamp('sh-hl' + i, m, lampMats.hl, true))}
           {renderShowroomLamp('sh-ifl', lightLayout.frontIndicators.left, lampMats.ind, true)}

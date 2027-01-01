@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { AdditiveBlending, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { AdditiveBlending, CanvasTexture, Color, Euler, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import { route as gps, type P } from './gps'
 import { blocked, type Built } from './build'
 import {
@@ -65,6 +65,8 @@ import {
   type LightMount,
 } from './vehicleLights'
 import { FppCockpit, type CockpitTelemetry } from './FppCockpit'
+import { Auto2Cockpit } from './src/components/Auto2Cockpit'
+import { computeEffectiveFppFov, getFppCameraProfile } from './src/modules/fppCameraSettings'
 import type { PresetName, ReflectionQuality } from './graphicsSettings'
 import type { Weather } from './world'
 import { clock, getJunctionAt, getSignalState, green, world } from './signals'
@@ -102,6 +104,12 @@ const _lookTarget = new Vector3()
 const _camFwdAxis = new Vector3()
 const _camRollQuat = new Quaternion()
 const _camUp = new Vector3(0, 1, 0)
+const _vehBasePos = new Vector3()
+const _vehBaseEuler = new Euler(0, 0, 0, 'YXZ')
+const _fppEyeWorld = new Vector3()
+const _paxEyeWorld = new Vector3()
+const _fppLookWorld = new Vector3()
+const _paxLookWorld = new Vector3()
 
 function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a))
@@ -193,6 +201,7 @@ export type Hud = {
   target: P
   path: P[]
   fpp: boolean
+  pax?: boolean
   cinematic: boolean
   lights: boolean
   blink: string
@@ -821,6 +830,7 @@ export function Drive({
     suspY: 0,
     suspVel: 0,
     camBlend: preferredCam === 'fpp' ? 1 : 0, // Smooth 0 (TPP) -> 1 (FPP) camera transition
+    paxBlend: 0, // Smooth 0 -> 1 transition into rear Passenger FPP (AUTO 2)
     smoothEyeY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) + vehicleDef.fppHeight : vehicleDef.fppHeight,
     smoothLookY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) + vehicleDef.fppHeight - 0.14 : vehicleDef.fppHeight - 0.14,
     yawRate: 0,
@@ -838,6 +848,7 @@ export function Drive({
     honkCooldown: 3.5,
     message: '',
     cockpit: preferredCam === 'fpp',
+    passengerCam: false,
     start: 0,
     boardingTimer: 0,
     boardingDur: 1.1,
@@ -847,7 +858,17 @@ export function Drive({
     exitPos: [0, 0, 0] as [number, number, number],
     outskirtsReported: false,
     waitingSec: 0,
+    odometerKm: (() => {
+      try {
+        const raw = Number(localStorage.getItem('blr-auto2-odo-km'))
+        return Number.isFinite(raw) && raw >= 0 ? raw : 142.6
+      } catch {
+        return 142.6
+      }
+    })(),
+    odoSaveTimer: 0,
   })
+  const isDriverFppRef = useRef(false)
   const pendingExitCompletionRef = useRef<{
     kind: DispatchKind
     title: string
@@ -902,6 +923,7 @@ export function Drive({
         target: [tx, tz],
         path,
         fpp: g.cockpit,
+        pax: g.passengerCam,
         cinematic: orbitRef.current.cinematic,
         lights: forceLights ?? lightsRef.current,
         blink: forceBlink ?? blinkRef.current,
@@ -944,25 +966,61 @@ export function Drive({
         })
       }
       if (c === 'KeyC') {
-        g.cockpit = !g.cockpit
-        if (g.cockpit) orbitRef.current.cinematic = false
-        setFppActive(g.cockpit)
+        if (vehicleDef.id === 'auto2') {
+          if (!g.cockpit && !g.passengerCam) {
+            g.cockpit = true
+            g.passengerCam = false
+            orbitRef.current.cinematic = false
+            setFppActive(true)
+          } else if (g.cockpit) {
+            g.cockpit = false
+            g.passengerCam = true
+            orbitRef.current.cinematic = false
+            setFppActive(false)
+            g.message = 'Passenger FPP'
+          } else {
+            g.cockpit = false
+            g.passengerCam = false
+            setFppActive(false)
+          }
+        } else {
+          g.cockpit = !g.cockpit
+          g.passengerCam = false
+          if (g.cockpit) orbitRef.current.cinematic = false
+          setFppActive(g.cockpit)
+        }
         emitHud()
       }
       if (c === 'CAM_FPP') {
         g.cockpit = true
+        g.passengerCam = false
         orbitRef.current.cinematic = false
         setFppActive(true)
         emitHud()
       }
+      if (c === 'CAM_PAX') {
+        if (vehicleDef.id !== 'auto2') {
+          g.message = 'Passenger view available in AUTO 2'
+          emitHud()
+          return
+        }
+        g.cockpit = false
+        g.passengerCam = true
+        orbitRef.current.cinematic = false
+        setFppActive(false)
+        g.message = 'Passenger FPP'
+        emitHud()
+      }
       if (c === 'CAM_TPP') {
         g.cockpit = false
+        g.passengerCam = false
         orbitRef.current.cinematic = false
         setFppActive(false)
         emitHud()
       }
       if (c === 'CAM_CINE') {
         g.cockpit = false
+        g.passengerCam = false
         setFppActive(false)
         orbitRef.current.cinematic = !orbitRef.current.cinematic
         g.message = orbitRef.current.cinematic ? 'Cinematic camera on' : 'Chase camera'
@@ -1146,7 +1204,7 @@ export function Drive({
       document.removeEventListener('visibilitychange', onVisChange)
       held.clear()
     }
-  }, [keys, steerWheel, onMoney, onExpense, onHud, onDamageChange, free, legs, step, vehicleDef.category, vehicleDef.engineKind, vehicleDef.name, vehicleDef.width, vehicleDef.length, vehicleDef.fppHeight])
+  }, [keys, steerWheel, onMoney, onExpense, onHud, onDamageChange, free, legs, step, vehicleDef.id, vehicleDef.category, vehicleDef.engineKind, vehicleDef.name, vehicleDef.width, vehicleDef.length, vehicleDef.fppHeight])
 
   // Pointer drag (360° TPP orbit / FPP driver head-look) + wheel & pinch zoom on canvas
   useEffect(() => {
@@ -1192,7 +1250,7 @@ export function Drive({
       ob.lastY = e.clientY
       ob.idleTime = 0
       const sens = Math.max(0.4, Math.min(2.0, cameraSensitivity))
-      if (s.current.cockpit) {
+      if (s.current.cockpit || s.current.passengerCam) {
         ob.lookYaw = Math.max(-1.05, Math.min(1.05, ob.lookYaw - dx * 0.0046 * sens))
         ob.lookPitch = Math.max(-0.34, Math.min(0.38, ob.lookPitch - dy * 0.0034 * sens))
       } else {
@@ -1212,7 +1270,7 @@ export function Drive({
     }
 
     const onWheel = (e: WheelEvent) => {
-      if (s.current.cockpit) return
+      if (s.current.cockpit || s.current.passengerCam) return
       const ob = orbitRef.current
       ob.zoomOffset = Math.max(-camRigRef.current.tppBack * 0.35, Math.min(12, ob.zoomOffset + e.deltaY * 0.008))
       ob.idleTime = 0
@@ -2076,7 +2134,8 @@ export function Drive({
     const susp = suspRef.current
     const engineVib = Math.sin(g.time * (Math.abs(g.v) > 0.5 ? 21 : 12)) * (Math.abs(g.v) > 0.5 ? 0.003 : 0.001)
     const rollAngle = susp.chassisRoll
-    const hideExt = g.camBlend >= 0.65
+    const isAuto2Veh = vehicleDef.id === 'auto2'
+    const hideExt = !isAuto2Veh && g.camBlend >= 0.65
     if (car.current) {
       car.current.position.set(g.x, susp.chassisY + engineVib, g.z)
       car.current.rotation.set(susp.chassisPitch - susp.slopePitch, g.yaw, rollAngle + susp.slopeRoll, 'YXZ')
@@ -2152,13 +2211,14 @@ export function Drive({
       (ext ? ext.stage === 'to_dropoff' : step >= 1 && job !== 'Bus')
 
     if (steerWheelRef.current) {
-      steerWheelRef.current.visible = alive && occSpec.showSteeringControl
+      steerWheelRef.current.visible = alive && occSpec.showSteeringControl && !isAuto2Veh
       steerWheelRef.current.rotation.z = steer.current * 2.2
     }
 
     if (driverRef.current) {
-      driverRef.current.visible = alive
-      if (alive) {
+      // AUTO 2 uses the realistic articulated Indian male driver + 2-bone IK hands inside Auto2Cockpit
+      driverRef.current.visible = alive && !isAuto2Veh
+      if (alive && !isAuto2Veh) {
         const dp = computeSeatedPose(
           occSpec.driverSeat,
           c.elapsedTime,
@@ -2297,20 +2357,33 @@ export function Drive({
     const ob = orbitRef.current
     const cs = camStateRef.current
     const targetBlend = g.cockpit ? 1 : 0
+    const targetPaxBlend = isAuto2Veh && g.passengerCam ? 1 : 0
     g.camBlend = dt > 0 ? dampExp(g.camBlend, targetBlend, 7.5, dt) : g.camBlend
+    g.paxBlend = dt > 0 ? dampExp(g.paxBlend, targetPaxBlend, 7.5, dt) : g.paxBlend
     const b = g.camBlend
+    const pB = g.paxBlend
+    const interiorB = Math.max(b, pB)
 
-    // Smooth FOV transition: 55° chase in TPP -> 62° natural cockpit FOV in FPP
+    // Keep Auto2Cockpit informed whether Driver FPP is active (hides complete body/head group as one unit — never headless!)
+    isDriverFppRef.current = isAuto2Veh && g.cockpit && b > 0.35 && !g.passengerCam
+
+    // Read live per-vehicle, per-view FPP camera adjustment profiles (cached, zero allocations, instant live preview!)
+    const drvFppProf = getFppCameraProfile(vehicleDef.id, 'driver')
+    const paxFppProf = getFppCameraProfile(vehicleDef.id, 'passenger')
+    const activeIntProf = isAuto2Veh && g.passengerCam ? paxFppProf : drvFppProf
+    const intTargetFov = computeEffectiveFppFov(activeIntProf)
+
+    // Smooth FOV transition: 55° chase -> user-configured live FPP/PAX effective FOV (fov / zoom)
     if (camera instanceof PerspectiveCamera) {
-      const targetFov = 55 + 7 * b
+      const targetFov = 55 + (intTargetFov - 55) * interiorB
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = targetFov
         camera.updateProjectionMatrix()
       }
-      if (b > 0.45 && camera.near > 0.1) {
-        camera.near = 0.08
+      if (interiorB > 0.45 && camera.near > 0.1) {
+        camera.near = 0.06
         camera.updateProjectionMatrix()
-      } else if (b <= 0.1 && camera.near < 0.35) {
+      } else if (interiorB <= 0.1 && camera.near < 0.35) {
         camera.near = 0.5
         camera.updateProjectionMatrix()
       }
@@ -2319,7 +2392,7 @@ export function Drive({
     // Frame-rate-independent auto-recenter when driving & not dragging
     if (!ob.dragging && dt > 0) {
       ob.idleTime += dt
-      if (g.cockpit) {
+      if (g.cockpit || (isAuto2Veh && g.passengerCam)) {
         ob.lookYaw = dampExp(ob.lookYaw, 0, 5.2, dt)
         ob.lookPitch = dampExp(ob.lookPitch, 0, 5.2, dt)
       } else if (ob.idleTime > 2.8 && Math.abs(g.v) > 2.2) {
@@ -2366,8 +2439,8 @@ export function Drive({
     }
 
     // Smoothly interpolate vehicle transform so raw physics jitter, wheel math, and impact snaps never hit the camera
-    const posFollowLambda = b > 0.8 ? 22 : 16
-    const yawFollowLambda = b > 0.8 ? 20 : ob.cinematic ? 5.5 : 10.5
+    const posFollowLambda = interiorB > 0.8 ? 22 : 16
+    const yawFollowLambda = interiorB > 0.8 ? 20 : ob.cinematic ? 5.5 : 10.5
     cs.posX = dt > 0 ? dampExp(cs.posX, g.x, posFollowLambda, dt) : cs.posX
     cs.posY = dt > 0 ? dampExp(cs.posY, g.y, 10.5, dt) : cs.posY
     cs.posZ = dt > 0 ? dampExp(cs.posZ, g.z, posFollowLambda, dt) : cs.posZ
@@ -2410,7 +2483,7 @@ export function Drive({
     const targetSuspPitch = isMoving ? susp.chassisPitch * 0.28 * shakeScale : 0
     const targetSuspRoll = isMoving ? susp.chassisRoll * 0.34 * shakeScale : 0
     const targetAccelShift = isMoving ? Math.max(-0.18, Math.min(0.16, -cs.accelMs2 * 0.016)) * (0.45 + 0.55 * shakeScale) : 0
-    const targetLatShift = isMoving ? Math.max(-0.14, Math.min(0.14, steer.current * speedFrac * 0.09)) * (1 - b) : 0
+    const targetLatShift = isMoving ? Math.max(-0.14, Math.min(0.14, steer.current * speedFrac * 0.09)) * (1 - interiorB) : 0
     cs.suspHeave = dt > 0 ? dampExp(cs.suspHeave, targetSuspHeave, 5.2, dt) : cs.suspHeave
     cs.suspPitch = dt > 0 ? dampExp(cs.suspPitch, targetSuspPitch, 5.6, dt) : cs.suspPitch
     cs.suspRoll = dt > 0 ? dampExp(cs.suspRoll, targetSuspRoll, 5.0, dt) : cs.suspRoll
@@ -2432,7 +2505,7 @@ export function Drive({
     const baseDist = ob.cinematic ? activeCam.tppBack * 1.18 + Math.sin(c.elapsedTime * 0.45) * 1.0 : activeCam.tppBack + ob.zoomOffset
     const orbitDist = Math.max(activeCam.tppBack * 0.65, baseDist)
     const pitchAngle = ob.cinematic ? 0.16 + Math.sin(c.elapsedTime * 0.38) * 0.05 : ob.pitch
-    const horizDist = Math.cos(pitchAngle) * orbitDist - cs.accelShift * (1 - b)
+    const horizDist = Math.cos(pitchAngle) * orbitDist - cs.accelShift * (1 - interiorB)
     const vertHeight = activeCam.tppHigh * 0.62 + Math.sin(pitchAngle) * orbitDist
 
     const rawTppX = cs.posX - Math.sin(totalYaw) * horizDist + smRx * cs.latShift
@@ -2446,61 +2519,122 @@ export function Drive({
       cs.crashOffY * tppCrashScale
     const tppZ = rawTppZ + cs.crashOffZ * tppCrashScale
 
-    // Ultra-stable FPP driver-eye position anchored smoothly to the cabin (clamped to prevent dash/roof clipping!)
-    const fppAccelShift = Math.max(-0.042, Math.min(0.042, cs.accelShift * 0.28))
-    const fppCrashScale = 0.32
-    const targetEyeY = cs.posY + activeCam.fppHeight + cs.suspHeave * 0.28 + roadCushion * 0.35 + cs.crashOffY * fppCrashScale
-    g.smoothEyeY = justInitialized || dt <= 0 ? targetEyeY : dampExp(g.smoothEyeY, targetEyeY, 9.5, dt)
-    const fppX = cs.posX + smFx * (activeCam.fppOffsetZ + fppAccelShift) + cs.crashOffX * fppCrashScale
-    const fppY = g.smoothEyeY
-    const fppZ = cs.posZ + smFz * (activeCam.fppOffsetZ + fppAccelShift) + cs.crashOffZ * fppCrashScale
+    // Ultra-stable vehicle-local FPP & PAX eye positions locked RIGIDLY to the live vehicle transform!
+    // Uses actual vehicle position (g.x, g.y, g.z) and base road slope/heading (NO double exponential lag,
+    // NO speed-based backward accelShift, NO wheel/suspension/hand/animation attachment, ZERO high-speed drift!)
+    const fppCrashScale = 0.18
+    const maxFppCrash = 0.045
+    const fCrashX = Math.max(-maxFppCrash, Math.min(maxFppCrash, cs.crashOffX * fppCrashScale))
+    const fCrashY = Math.max(-maxFppCrash, Math.min(maxFppCrash, cs.crashOffY * fppCrashScale))
+    const fCrashZ = Math.max(-maxFppCrash, Math.min(maxFppCrash, cs.crashOffZ * fppCrashScale))
 
-    _camTarget.set(
-      tppX + (fppX - tppX) * b,
-      tppY + (fppY - tppY) * b,
-      tppZ + (fppZ - tppZ) * b,
-    )
+    _vehBasePos.set(g.x, g.y, g.z)
+    _vehBaseEuler.set(-susp.slopePitch, g.yaw, susp.slopeRoll, 'YXZ')
 
-    // Smooth look target in BOTH TPP and FPP (fixes previous TPP vertical snap bug!)
-    const lookHeading = cs.yaw + ob.lookYaw * b
-    const lookAhead = 1.8 + b * 14.2
-    const rawLookX = cs.posX + Math.sin(lookHeading) * lookAhead
-    const rawLookZ = cs.posZ + Math.cos(lookHeading) * lookAhead
-    const rawLookY =
-      cs.posY +
-      (1.35 + (activeCam.fppHeight - 0.14 - 1.35) * b) +
-      Math.sin(cs.slopePitch) * (b * 10) +
-      Math.sin(ob.lookPitch) * (b * 7) +
-      cs.suspPitch * (0.28 + b * 0.18)
+    const drvEyeX = drvFppProf.side
+    const drvEyeY = activeCam.fppHeight + drvFppProf.height
+    const drvEyeZ = activeCam.fppOffsetZ + drvFppProf.forward
+    _fppEyeWorld.set(drvEyeX, drvEyeY, drvEyeZ).applyEuler(_vehBaseEuler).add(_vehBasePos)
+    _fppEyeWorld.x += fCrashX
+    _fppEyeWorld.y += fCrashY
+    _fppEyeWorld.z += fCrashZ
+    g.smoothEyeY = _fppEyeWorld.y
+
+    const paxEyeX = 0.14 + paxFppProf.side
+    const paxEyeY = 1.54 + paxFppProf.height
+    const paxEyeZ = -0.56 + paxFppProf.forward
+    _paxEyeWorld.set(paxEyeX, paxEyeY, paxEyeZ).applyEuler(_vehBaseEuler).add(_vehBasePos)
+    _paxEyeWorld.x += fCrashX
+    _paxEyeWorld.y += fCrashY
+    _paxEyeWorld.z += fCrashZ
+
+    // Vehicle-local look targets for Driver FPP & Passenger FPP (live heading + exact user pitch/look yaw)
+    const deg2rad = Math.PI / 180
+    const intLookDist = 16.0
+    const lookSinYaw = Math.sin(ob.lookYaw)
+    const lookCosYaw = Math.cos(ob.lookYaw)
+    const lookSinPitch = Math.sin(ob.lookPitch) * 7.0
+
+    _fppLookWorld
+      .set(
+        drvEyeX + lookSinYaw * intLookDist,
+        drvEyeY + Math.tan(drvFppProf.pitchDeg * deg2rad) * intLookDist + lookSinPitch,
+        drvEyeZ + lookCosYaw * intLookDist,
+      )
+      .applyEuler(_vehBaseEuler)
+      .add(_vehBasePos)
+
+    _paxLookWorld
+      .set(
+        paxEyeX + lookSinYaw * intLookDist,
+        paxEyeY + Math.tan(paxFppProf.pitchDeg * deg2rad) * intLookDist + lookSinPitch,
+        paxEyeZ + lookCosYaw * intLookDist,
+      )
+      .applyEuler(_vehBaseEuler)
+      .add(_vehBasePos)
+
+    // Smoothed chase target for TPP mode
+    const tppLookAhead = 1.8
+    const tppLookX = cs.posX + Math.sin(cs.yaw) * tppLookAhead
+    const tppLookY = cs.posY + 1.35 + cs.suspPitch * 0.28
+    const tppLookZ = cs.posZ + Math.cos(cs.yaw) * tppLookAhead
 
     if (justInitialized || camera.position.lengthSq() < 1e-4) {
-      cs.camPosX = _camTarget.x
-      cs.camPosY = _camTarget.y
-      cs.camPosZ = _camTarget.z
-      cs.lookX = rawLookX
-      cs.lookY = rawLookY
-      cs.lookZ = rawLookZ
+      cs.camPosX = tppX
+      cs.camPosY = tppY
+      cs.camPosZ = tppZ
+      cs.lookX = tppLookX
+      cs.lookY = tppLookY
+      cs.lookZ = tppLookZ
     } else if (dt > 0) {
-      const camLambda = ob.cinematic ? 4.8 : 9.5 + b * 10.5
-      const lookLambda = 11.5 + b * 8.5
-      cs.camPosX = dampExp(cs.camPosX, _camTarget.x, camLambda, dt)
-      cs.camPosY = dampExp(cs.camPosY, _camTarget.y, camLambda, dt)
-      cs.camPosZ = dampExp(cs.camPosZ, _camTarget.z, camLambda, dt)
-      cs.lookX = dampExp(cs.lookX, rawLookX, lookLambda, dt)
-      cs.lookY = dampExp(cs.lookY, rawLookY, lookLambda, dt)
-      cs.lookZ = dampExp(cs.lookZ, rawLookZ, lookLambda, dt)
+      const camLambda = ob.cinematic ? 4.8 : 9.5
+      const lookLambda = 11.5
+      // Only damp the TPP chase camera; NEVER apply velocity lag to FPP/PAX interior coordinates!
+      cs.camPosX = dampExp(cs.camPosX, tppX, camLambda, dt)
+      cs.camPosY = dampExp(cs.camPosY, tppY, camLambda, dt)
+      cs.camPosZ = dampExp(cs.camPosZ, tppZ, camLambda, dt)
+      cs.lookX = dampExp(cs.lookX, tppLookX, lookLambda, dt)
+      cs.lookY = dampExp(cs.lookY, tppLookY, lookLambda, dt)
+      cs.lookZ = dampExp(cs.lookZ, tppLookZ, lookLambda, dt)
     }
 
-    camera.position.set(cs.camPosX, cs.camPosY, cs.camPosZ)
+    // Blend smoothly between lagged TPP chase and EXACT zero-lag vehicle-locked FPP/PAX!
+    const wTpp = Math.max(0, 1 - interiorB)
+    const wSum = wTpp + b + pB || 1
+    if (interiorB >= 0.995) {
+      const intSum = b + pB || 1
+      _camTarget.set(
+        (_fppEyeWorld.x * b + _paxEyeWorld.x * pB) / intSum,
+        (_fppEyeWorld.y * b + _paxEyeWorld.y * pB) / intSum,
+        (_fppEyeWorld.z * b + _paxEyeWorld.z * pB) / intSum,
+      )
+      _lookTarget.set(
+        (_fppLookWorld.x * b + _paxLookWorld.x * pB) / intSum,
+        (_fppLookWorld.y * b + _paxLookWorld.y * pB) / intSum,
+        (_fppLookWorld.z * b + _paxLookWorld.z * pB) / intSum,
+      )
+    } else {
+      _camTarget.set(
+        (cs.camPosX * wTpp + _fppEyeWorld.x * b + _paxEyeWorld.x * pB) / wSum,
+        (cs.camPosY * wTpp + _fppEyeWorld.y * b + _paxEyeWorld.y * pB) / wSum,
+        (cs.camPosZ * wTpp + _fppEyeWorld.z * b + _paxEyeWorld.z * pB) / wSum,
+      )
+      _lookTarget.set(
+        (cs.lookX * wTpp + _fppLookWorld.x * b + _paxLookWorld.x * pB) / wSum,
+        (cs.lookY * wTpp + _fppLookWorld.y * b + _paxLookWorld.y * pB) / wSum,
+        (cs.lookZ * wTpp + _fppLookWorld.z * b + _paxLookWorld.z * pB) / wSum,
+      )
+    }
+
+    camera.position.copy(_camTarget)
     camera.up.copy(_camUp)
-    _lookTarget.set(cs.lookX, cs.lookY, cs.lookZ)
-    g.smoothLookY = cs.lookY
+    g.smoothLookY = _lookTarget.y
     camera.lookAt(_lookTarget)
 
     // Subtle bounded body roll during turns (consistent horizon, zero drift, disabled when stationary or cinematic!)
     if (!ob.cinematic && isMoving && Math.abs(cs.suspRoll) > 0.0002) {
-      const maxRoll = b > 0.5 ? 0.012 : 0.024
-      const subtleRoll = Math.max(-maxRoll, Math.min(maxRoll, cs.suspRoll * (b > 0.5 ? 0.35 : 0.55)))
+      const maxRoll = interiorB > 0.5 ? 0.008 : 0.024
+      const subtleRoll = Math.max(-maxRoll, Math.min(maxRoll, cs.suspRoll * (interiorB > 0.5 ? 0.25 : 0.55)))
       camera.getWorldDirection(_camFwdAxis)
       _camRollQuat.setFromAxisAngle(_camFwdAxis, subtleRoll)
       camera.quaternion.premultiply(_camRollQuat)
@@ -2515,6 +2649,20 @@ export function Drive({
       cockpitRoot.rotateY(-ob.lookYaw * b * 0.96)
       const subtleDrop = Math.max(-0.01, Math.min(0.01, -cs.suspHeave * 0.25 * shakeScale - cs.suspPitch * 0.08 * shakeScale))
       cockpitRoot.translateY(subtleDrop)
+    }
+
+    // Increment & periodically persist live odometer (km)
+    if (!paused && dt > 0 && speedAbs > 0.05) {
+      g.odometerKm += (speedAbs * dt) / 1000
+      g.odoSaveTimer += dt
+      if (g.odoSaveTimer >= 5) {
+        g.odoSaveTimer = 0
+        try {
+          localStorage.setItem('blr-auto2-odo-km', g.odometerKm.toFixed(2))
+        } catch {
+          // ignore storage quota errors
+        }
+      }
     }
 
     // Update live 3D FPP cockpit telemetry ref (zero React re-renders per frame!)
@@ -2533,15 +2681,19 @@ export function Drive({
     ct.pos[0] = cs.posX
     ct.pos[1] = cs.posY
     ct.pos[2] = cs.posZ
-    ct.district = getNearestDistrict(g.x, g.z).name
-    ct.dist = free ? 0 : Math.round(dist)
+    ct.district = osmWorld.isReady() ? osmWorld.currentRoadName || getNearestDistrict(g.x, g.z).name : getNearestDistrict(g.x, g.z).name
+    ct.dist = liveNavSnapshot?.active ? Math.round(liveNavSnapshot.remainingDistanceM) : free ? 0 : Math.round(dist)
     ct.path = path
     ct.target = [tx, tz]
     ct.throttle = gasPressed ? 1 : 0
     ct.brake = brakePressed || revPressed ? 1 : 0
     ct.handbrake = handbrakePressed ? 1 : 0
-    ct.lookYaw = ob.lookYaw * b
-    ct.lookPitch = ob.lookPitch * b
+    ct.lookYaw = ob.lookYaw * interiorB
+    ct.lookPitch = ob.lookPitch * interiorB
+    ct.odometerKm = g.odometerKm
+    ct.nextTurn = liveNavSnapshot?.active ? liveNavSnapshot.instruction : undefined
+    ct.maneuver = liveNavSnapshot?.active ? liveNavSnapshot.maneuver : undefined
+    ct.isReversing = g.v < -0.15 || (revPressed && g.v <= 0.12)
 
     // Realistic vehicle lighting: headlights, tail vs brake, reverse, left/right amber indicators & hazard mode
     const blinkOn = c.elapsedTime % 0.8 < 0.4
@@ -2602,6 +2754,7 @@ export function Drive({
         target: [tx, tz],
         path,
         fpp: g.cockpit,
+        pax: g.passengerCam,
         cinematic: ob.cinematic,
         lights,
         blink,
@@ -2777,8 +2930,17 @@ export function Drive({
             </group>
           </group>
         ))}
-        {/* Dark interior floor/seat bench visible behind transparent windows */}
-        {occSpec.windowSpec.enabled && (
+        {/* Real auto2.glb handlebar IK hands, compact screens & complete driver for AUTO 2 */}
+        {vehicleDef.id === 'auto2' && (
+          <Auto2Cockpit
+            telemetryRef={cockpitTelRef}
+            isDriverFppRef={isDriverFppRef}
+            handlebarRig={extModel.rig?.handlebarRig ?? null}
+            extRoot={extModel.rig?.root ?? null}
+          />
+        )}
+        {/* Dark interior floor/seat bench visible behind transparent windows (skipped for AUTO 2 which has its own sculpted interior) */}
+        {occSpec.windowSpec.enabled && vehicleDef.id !== 'auto2' && (
           <mesh
             position={[
               0,
@@ -2947,7 +3109,7 @@ export function Drive({
 
       {/* Full Interactive 3D First-Person Driver-Seat Cockpit + Quality-Scaled Reflected Mirrors */}
       <FppCockpit
-        active={fppActive}
+        active={fppActive && vehicleDef.id !== 'auto2'}
         category={vehicleDef.category}
         weather={weather}
         reflectionQuality={reflectionQuality}

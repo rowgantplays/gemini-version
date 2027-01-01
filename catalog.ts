@@ -62,6 +62,29 @@ export const VEHICLE_CATALOG: VehicleDef[] = [
     defaultColor: '#facc15',
   },
   {
+    id: 'auto2',
+    name: 'AUTO 2',
+    subtitle: 'Upgraded 3-Wheeler · Glass Windshield',
+    category: 'auto',
+    price: 0,
+    seats: 3,
+    engineKind: 'auto',
+    glbKey: 'auto',
+    baseTop: 16,
+    baseAcc: 6.6,
+    baseTurn: 2.65,
+    baseBrake: 2.45,
+    length: 2.75,
+    width: 1.16,
+    height: 2.28,
+    fppHeight: 1.62,
+    fppOffsetZ: -0.02,
+    tppBack: 7.4,
+    tppHigh: 3.9,
+    fareMultiplier: 1.05,
+    defaultColor: '#d97706',
+  },
+  {
     id: 'scooter',
     name: 'City Scooter',
     subtitle: 'Agile Commuter Scooter',
@@ -253,10 +276,11 @@ export const DEFAULT_VEHICLE_STATE: VehicleState = {
 }
 
 export const DEFAULT_GARAGE: GarageSave = {
-  owned: ['auto'],
+  owned: ['auto', 'auto2'],
   selectedId: 'auto',
   states: {
     auto: { ...DEFAULT_VEHICLE_STATE },
+    auto2: { ...DEFAULT_VEHICLE_STATE },
   },
   jobs: {
     Auto: { trips: 0, earned: 0 },

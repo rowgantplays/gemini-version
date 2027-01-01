@@ -1,86 +1,29 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rapid Taxi Simulator — Official site</title>
-<meta name="description" content="Drive a taxi, auto-rickshaw or scooter around an open-world Bengaluru. Play online or download for Android.">
-<link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,800&family=Barlow:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<header class="hero">
-  <div class="wrap">
-    <img src="assets/icon.png" alt="" width="72" height="72">
-    <h1>RAPID TAXI SIMULATOR</h1>
-    <p class="slogan">YOUR CITY. YOUR RIDE. YOUR RULES.</p>
-    <p>Explore the city. Drive your way.</p>
-    <div class="actions">
-      <a class="btn js-apk">Download for Android</a>
-      <a class="btn ghost js-play">Play online</a>
-    </div>
-  </div>
-</header>
-<div class="stripe"></div>
-<main>
-<section id="download" class="wrap two">
-  <div>
-    <svg viewBox="0 0 24 24" width="56" height="56" fill="#ffc400" aria-label="Android"><path d="M5 16a7 7 0 0 1 14 0v1H5zM8.5 13.5a1 1 0 1 0 0-.01M15.5 13.5a1 1 0 1 0 0-.01"/><path d="M8 10 6 6.5M16 10l2-3.500" stroke="#ffc400" stroke-width="1.3"/><circle cx="9" cy="13.5" r="1" fill="#121316"/><circle cx="15" cy="13.5" r="1" fill="#121316"/></svg>
-    <h2>Get it on Android</h2>
-    <p>Download the APK and install it directly on your phone.</p>
-    <dl>
-      <div><dt>Version</dt><dd>1.0.0</dd></div>
-      <div><dt>APK size</dt><dd>42.8 MB</dd></div>
-      <div><dt>Requires</dt><dd>Android 6.0+</dd></div>
-    </dl>
-    <a class="btn js-apk">Download APK</a>
-  </div>
-  <div>
-    <h3>How to install</h3>
-    <ol>
-      <li>Tap Download APK on your Android phone.</li>
-      <li>Open the downloaded file.</li>
-      <li>If Android asks, allow your browser or file manager to install apps from this source.</li>
-      <li>Tap Install, then open the game.</li>
-    </ol>
-    <p class="note">Only install APKs from sources you trust. You can switch the permission off again afterwards.</p>
-  </div>
-</section>
-<section class="play">
-  <div class="wrap">
-    <h2>Play in your browser</h2>
-    <p>No install needed. The game opens in a new tab.</p>
-    <a class="btn dark js-play">Play now</a>
-  </div>
-</section>
-<section class="wrap">
-  <h2>Behind the wheel</h2>
-  <ul class="features">
-    <li><b>Open-world Bengaluru</b>Explore streets built from map data.</li>
-    <li><b>Three ways to ride</b>Drive a taxi, an auto-rickshaw or a scooter.</li>
-    <li><b>Living streets</b>Share the road with AI traffic and pedestrians.</li>
-    <li><b>Passenger missions</b>Accept rides, pick people up and drop them off.</li>
-    <li><b>Free roam</b>Skip the jobs and discover the city.</li>
-    <li><b>Touch controls</b>Steering, brake and gas on your screen.</li>
-  </ul>
-</section>
-<section class="wrap">
-  <h2>From the game</h2>
-  <div class="gallery">
-    <a href="assets/shot-road.jpg" target="_blank"><img src="assets/shot-road.jpg" width="1200" height="840" alt="Taxi driving on a city road with touch controls" loading="lazy"></a>
-    <a href="assets/shot-auto.jpg" target="_blank"><img src="assets/shot-auto.jpg" width="600" height="1288" alt="Auto-rickshaw near pedestrians on a street" loading="lazy"></a>
-  </div>
-</section>
-</main>
-<div class="stripe"></div>
-<footer class="wrap">
-  <b>Rapid Taxi Simulator</b>
-  <span>Version 1.0.0</span>
-  <a id="mail">Contact: email coming soon</a>
-  <a id="privacy">Privacy policy coming soon</a>
-</footer>
-<script src="config.js"></script>
-<script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#064e3b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta
+      name="description"
+      content="Drive taxis, auto-rickshaws, bikes, scooters, and buses across a real-scale OpenStreetMap 3D Bengaluru open world with live traffic signals, passengers, and delivery jobs."
+    />
+    <meta property="og:title" content="Rapid Taxi Simulator — Real-Scale Bengaluru Open World" />
+    <meta
+      property="og:description"
+      content="Drive taxis, auto-rickshaws, bikes, scooters, and buses across a real-scale OpenStreetMap 3D Bengaluru open world with live traffic signals, passengers, and delivery jobs."
+    />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <title>Rapid Taxi Simulator — Real-Scale Bengaluru Open World</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
 </html>

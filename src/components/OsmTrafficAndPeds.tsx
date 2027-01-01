@@ -20,12 +20,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { FLEET_DEFS, classifyVehicleMat, enforceSolidOpaqueMaterial, type MatHint } from '../../kit'
 import {
-  createMotorcycleRig,
   createScooterRig,
   createSculptedAutoGeometry,
   createSculptedBusGeometry,
   createSculptedCarGeometry,
-  createTruckRig,
   type VehicleRig,
   type WheelSpec,
 } from '../../vehicleModels'
@@ -54,6 +52,12 @@ import {
 } from '../modules/vehicleModelManager'
 import { estimateVehicleMass, type VehiclePhysicsBody } from '../modules/collisionPhysics'
 import { trafficBus } from '../modules/trafficBus'
+import {
+  clampLaneOffset,
+  computeSignalApproachSpeed,
+  getVehicleDynamics,
+  type AiVehicleDynamics,
+} from '../modules/aiTrafficLogic'
 
 // Zero-GC shared scratch helpers for hot useFrame loops
 const _reusedEdgeMap = new Map<number, number>()
@@ -103,6 +107,9 @@ interface AiCar {
   seed: number
   stuckSec: number
   overtakeOffset: number
+  dynamics: AiVehicleDynamics
+  cruiseFactor: number
+  nextEdgeId: number
 }
 
 interface OsmPed {
@@ -603,10 +610,18 @@ function normalizeSculptedRig(
   }
 }
 
+/** Check whether a fleet slot has a genuine loaded GLB ready to render (never procedural boxes). */
+function isSlotGlbReady(slot: TrafficFleetSlot | undefined, official: OfficialTemplateMap): boolean {
+  if (!slot) return false
+  return slot.officialKind ? !!official[slot.officialKind] : slot.glbLoaded
+}
+
 /**
- * Pure, zero-network, frame-1 mixed Bengaluru vehicle fleet.
- * Guarantees 42–60 visible moving cars, taxis, auto-rickshaws, scooters, motorcycles,
- * delivery vans, buses and trucks IMMEDIATELY when entering the map.
+ * Modular GLB-only Bengaluru traffic fleet.
+ * Every slot MUST reference either a bundled official GLB (`officialKind`) or a real
+ * GLB asset URL (`glbUrl`). No placeholder box vehicles are included.
+ * To add future vehicle GLBs, add a new `make('my_key', lengthM, ..., findUrl('...'))` entry here
+ * (or add a new `OfficialGlbKind` in `vehicleModelManager.ts`).
  */
 export function buildFallbackTrafficFleet(): TrafficFleetSlot[] {
   const vMat = createSolidVertexMat()
@@ -619,6 +634,8 @@ export function buildFallbackTrafficFleet(): TrafficFleetSlot[] {
     glbUrl?: string,
     officialKind?: OfficialGlbKind,
   ): TrafficFleetSlot => {
+    // Metadata rig is only used for dimensions/class until its real GLB finishes loading;
+    // it is NEVER rendered in the scene.
     const safeRig = sanitizeFallbackRig(rig, vMat, gMat, lMat)
     return {
       key,
@@ -634,14 +651,13 @@ export function buildFallbackTrafficFleet(): TrafficFleetSlot[] {
 
   const findUrl = (substr: string) => FLEET_DEFS.find(([, n]) => n.toLowerCase().includes(substr))?.[0]
 
-  return [
+  const candidates: TrafficFleetSlot[] = [
     // Official bundled GLBs: auto.glb -> auto_*, scooter.glb -> scooter_*, taxi.glb -> taxi_*
     make('auto_1', 2.75, normalizeSculptedRig('Auto Rickshaw', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
     make('taxi_1', 4.45, normalizeSculptedRig('Taxi', createSculptedCarGeometry('#facc15', 4.45, 0.08, true, 1.8), 4.45, vMat), undefined, 'modern'),
     make('scooter_1', 2.02, createScooterRig('#0d9488', '#334155', 'Scooter', false), undefined, 'scooter'),
     make('hatch_1', 4.0, normalizeSculptedRig('Hatchback', createSculptedCarGeometry('#dc2626', 4.0, 0.06, false, 1.72), 4.0, vMat), findUrl('hatchback')),
     make('auto_2', 2.75, normalizeSculptedRig('Auto Rickshaw B', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
-    make('moto_1', 2.18, createMotorcycleRig('#b91c1c', '#1f2937', 'Motorcycle', false)),
     make('sedan_1', 4.55, normalizeSculptedRig('Sedan', createSculptedCarGeometry('#2563eb', 4.55, 0.05, false, 1.82), 4.55, vMat), findUrl('sedan')),
     make('city_bus', 10.2, normalizeSculptedRig('City Bus', createSculptedBusGeometry(), 10.2, vMat), findUrl('city bus')),
     make('taxi_2', 4.45, normalizeSculptedRig('Taxi White', createSculptedCarGeometry('#f1f5f9', 4.45, 0.08, true, 1.8), 4.45, vMat), undefined, 'modern'),
@@ -650,11 +666,12 @@ export function buildFallbackTrafficFleet(): TrafficFleetSlot[] {
     make('hatch_2', 4.0, normalizeSculptedRig('Hatchback Silver', createSculptedCarGeometry('#cbd5e1', 4.0, 0.06, false, 1.72), 4.0, vMat), findUrl('hatchback')),
     make('auto_3', 2.75, normalizeSculptedRig('Auto Rickshaw C', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
     make('modern_1', 4.7, normalizeSculptedRig('Modern Sedan', createSculptedCarGeometry('#334155', 4.7, 0.04, false, 1.88), 4.7, vMat), findUrl('modern sedan')),
-    make('moto_2', 2.18, createMotorcycleRig('#2563eb', '#1e293b', 'Delivery Bike', false)),
     make('mini_bus', 7.8, normalizeSculptedRig('Mini Bus', createSculptedBusGeometry(), 7.8, vMat), findUrl('mini bus')),
     make('coupe_1', 4.5, normalizeSculptedRig('Coupe', createSculptedCarGeometry('#ea580c', 4.5, -0.02, false, 1.86), 4.5, vMat), findUrl('coupe')),
-    make('truck_1', 8.8, createTruckRig('#d96b1f', '#e2e6ea', 'Truck')),
   ]
+
+  // Strictly retain only entries backed by a real GLB source (never box placeholders).
+  return candidates.filter((slot) => Boolean(slot.officialKind || slot.glbUrl))
 }
 
 /** Merge geometries safely while preserving shared `uv` and `color` attributes. */
@@ -824,7 +841,49 @@ export function computeTargetTrafficCount(
   return Math.max(0, Math.min(32, Math.round(trafficCountOrDensity)))
 }
 
-/** Safely position a vehicle on a chosen edge while avoiding player overlap. */
+/** Returns true if a spawn candidate is safely hidden outside the player's forward view and clear of nearby vehicles. */
+function isSpawnSpotHiddenAndClear(
+  x: number,
+  z: number,
+  halfLength: number,
+  px: number,
+  pz: number,
+  camFx: number,
+  camFz: number,
+  allCars: AiCar[] | null,
+  selfIdx: number,
+  requireHidden: boolean,
+): boolean {
+  const dx = x - px
+  const dz = z - pz
+  const dist = Math.hypot(dx, dz)
+
+  if (requireHidden) {
+    // Reject anything close behind/beside the player
+    if (dist < 62) return false
+    // Strictly reject anything inside the player's visible forward road cone (< 150m)
+    const dotCam = dx * camFx + dz * camFz
+    if (dotCam > 0.2 * dist && dist < 150) return false
+  } else if (dist < 14) {
+    return false
+  }
+
+  // Prevent duplicate/overlapping stacked vehicles on the same road spot
+  if (allCars) {
+    for (let j = 0; j < allCars.length; j++) {
+      if (j === selfIdx) continue
+      const o = allCars[j]
+      if (!o) continue
+      const minSep = halfLength + o.halfLength + 9.0
+      const ox = o.x - x
+      const oz = o.z - z
+      if (ox * ox + oz * oz < minSep * minSep) return false
+    }
+  }
+  return true
+}
+
+/** Safely position a vehicle on a chosen road edge while preventing overlap and visible pop-in. */
 function placeCarOnEdge(
   car: AiCar,
   eid: number,
@@ -833,22 +892,45 @@ function placeCarOnEdge(
   pz: number,
   rng: () => number,
   slotOffset = 0,
+  allCars: AiCar[] | null = null,
+  selfIdx = -1,
+  camFx = 0,
+  camFz = 1,
+  requireHidden = false,
 ): boolean {
   const edge = graph.edges[eid]
   if (!edge) return false
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const t = (0.08 + rng() * 0.82 + slotOffset * 0.27 + attempt * 0.31) % 0.86 + 0.07
+  const attempts = requireHidden ? 5 : 3
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const t = ((0.08 + rng() * 0.82 + slotOffset * 0.27 + attempt * 0.23) % 0.86) + 0.07
     const pose = sampleOsmEdgeLanePose(edge, graph, t, car.laneExtra)
     if (!Number.isFinite(pose.x) || !Number.isFinite(pose.y) || !Number.isFinite(pose.z)) continue
-    if (Math.hypot(pose.x - px, pose.z - pz) < 12 && attempt < 2) continue
+    if (
+      !isSpawnSpotHiddenAndClear(
+        pose.x,
+        pose.z,
+        car.halfLength,
+        px,
+        pz,
+        camFx,
+        camFz,
+        allCars,
+        selfIdx,
+        requireHidden,
+      )
+    ) {
+      continue
+    }
     car.edgeId = eid
+    car.nextEdgeId = -1
     car.t = t
     car.x = pose.x
     car.y = pose.y
     car.z = pose.z
     car.heading = pose.heading
-    car.speed = Math.max(3.8, edge.speedLimitMs * (0.58 + rng() * 0.26))
+    car.speed = Math.max(3.6, edge.speedLimitMs * car.cruiseFactor * (0.62 + rng() * 0.24))
     car.stuckSec = 0
+    car.overtakeOffset = 0
     return true
   }
   return false
@@ -880,81 +962,15 @@ function OsmAiTrafficLayer({
   const humanMat = useMemo(() => getHumanMaterial(), [])
   const archetypes = useMemo(() => getHumanArchetypes(), [])
 
-  const [fleet, setFleet] = useState<TrafficFleetSlot[]>(sharedFleet)
-  const fleetRef = useRef<TrafficFleetSlot[]>(fleet)
+  const fleet = sharedFleet
+  const fleetRef = useRef<TrafficFleetSlot[]>(sharedFleet)
   useEffect(() => {
-    fleetRef.current = fleet
-  }, [fleet])
+    fleetRef.current = sharedFleet
+  }, [sharedFleet])
   const officialTemplatesRef = useRef<OfficialTemplateMap>(officialTemplates)
   useEffect(() => {
     officialTemplatesRef.current = officialTemplates
   }, [officialTemplates])
-
-  // Non-blocking cached per-model GLB loader (loads each URL ONCE globally, never re-downloads or leaks!)
-  useEffect(() => {
-    let cancelled = false
-    const loader = new GLTFLoader()
-    const uniqueEntries = new Map<string, { name: string; targetLength: number }>()
-    for (const s of fleetRef.current) {
-      if (s.glbUrl && !s.glbLoaded && !uniqueEntries.has(s.glbUrl)) {
-        uniqueEntries.set(s.glbUrl, { name: s.fallback.name, targetLength: s.targetLength })
-      }
-    }
-
-    const updateStats = (list: TrafficFleetSlot[]) => {
-      const loadedCount = list.filter((s) => (s.officialKind ? !!officialTemplatesRef.current[s.officialKind] : s.glbLoaded)).length
-      osmWorld.trafficStats.loadedGlbModels = loadedCount
-      osmWorld.trafficStats.failedGlbModels = list.filter((s) => s.glbFailed).length
-      osmWorld.trafficStats.fallbackModels = list.length - loadedCount
-    }
-    updateStats(fleetRef.current)
-
-    for (const [url, meta] of uniqueEntries) {
-      let cachedPromise = _nonOfficialGlbRigCache.get(url)
-      if (!cachedPromise) {
-        cachedPromise = new Promise<VehicleRig | null>((resolve) => {
-          loader.load(
-            url,
-            (gltf) => {
-              try {
-                resolve(buildRigFromGltfScene(gltf.scene, meta.name, meta.targetLength))
-              } catch (err) {
-                console.warn(`[AiTraffic] GLB parse failed for ${meta.name} (${url}), keeping fallback:`, err)
-                resolve(null)
-              }
-            },
-            undefined,
-            (err) => {
-              console.warn(`[AiTraffic] Failed to load GLB ${url}, keeping fallback rig:`, err)
-              resolve(null)
-            },
-          )
-        })
-        _nonOfficialGlbRigCache.set(url, cachedPromise)
-      }
-
-      cachedPromise.then((glbRig) => {
-        if (cancelled) return
-        setFleet((prev) => {
-          let changed = false
-          const next = prev.map((slot) => {
-            if (slot.glbUrl !== url || slot.glbLoaded) return slot
-            changed = true
-            return glbRig
-              ? { ...slot, active: glbRig, glbLoaded: true, glbFailed: false }
-              : { ...slot, glbFailed: true }
-          })
-          if (!changed) return prev
-          updateStats(next)
-          return next
-        })
-      })
-    }
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   const targetCars = computeTargetTrafficCount(trafficDensity, timeOfDay)
   const spawnCounterRef = useRef(0)
@@ -1072,6 +1088,9 @@ function OsmAiTrafficLayer({
         seed: i * 97 + 13,
         stuckSec: 0,
         overtakeOffset: 0,
+        dynamics: getVehicleDynamics(rig.name),
+        cruiseFactor: 0.82 + rng() * 0.26,
+        nextEdgeId: -1,
       })
       spawnCounterRef.current++
     }
@@ -1139,8 +1158,9 @@ function OsmAiTrafficLayer({
       const peds = pedPositionsRef.current
       const frameTick = tickRef.current
       camera.getWorldDirection(_camDirScratch)
-      const camFx = _camDirScratch.x
-      const camFz = _camDirScratch.z
+      const camFlen = Math.hypot(_camDirScratch.x, _camDirScratch.z) || 1
+      const camFx = _camDirScratch.x / camFlen
+      const camFz = _camDirScratch.z / camFlen
 
       // Rebuild shared spatialHash ONCE per frame with zero GC (ONLY nearby AI & parked cars within 95m!)
       trafficBus.spatialHash.clear()
@@ -1179,28 +1199,54 @@ function OsmAiTrafficLayer({
         const c = cars[i]
         const slot = fleetRef.current[c.rigIndex]
         const activeRig = slot?.active
-        if (!activeRig || activeRig.bodyParts.length === 0) continue
+        // Strictly skip slots whose real GLB is not loaded yet (no invisible physics or box fallbacks).
+        if (!activeRig || !isSlotGlbReady(slot, officialTemplatesRef.current)) {
+          const unloadedGrp = carRefs.current[i]
+          if (unloadedGrp) unloadedGrp.visible = false
+          continue
+        }
 
         const edge = graph.edges[c.edgeId]
         const invalidPos = !edge || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.z)
 
-        if (invalidPos || forceReseedClose || Math.hypot(c.x - px, c.z - pz) > 480) {
-          let nextEid = -1
+        const cDist = Math.hypot(c.x - px, c.z - pz)
+        const cDotCam = (c.x - px) * camFx + (c.z - pz) * camFz
+        const tooFarToKeep = cDist > 540 || (cDist > 475 && cDotCam < 0.2 * cDist)
+
+        if (invalidPos || forceReseedClose || tooFarToKeep) {
+          const requireHiddenSpawn = !forceReseedClose && !invalidPos
+          let placed = false
           if (forceReseedClose && corridorEdges && corridorEdges.length > 0 && i < 16) {
-            nextEid = corridorEdges[i % corridorEdges.length]
+            const nextEid = corridorEdges[i % corridorEdges.length]
+            placed = placeCarOnEdge(c, nextEid, graph, px, pz, rng, usedEdges?.get(nextEid) ?? 0, cars, i, camFx, camFz, false)
           } else {
-            const ringRoll = (i % 20) / 20
-            const nextMinR = ringRoll < 0.55 ? 16 : 115
-            const nextMaxR = ringRoll < 0.55 ? 165 : 360
             const edgeMap = usedEdges ?? _reusedEdgeMap
             if (!usedEdges) edgeMap.clear()
-            nextEid = findSpreadSpawnEdge(graph, px, pz, nextMinR, nextMaxR, edgeMap, rng, c.isBus || rng() < 0.72)
-            edgeMap.set(nextEid, (edgeMap.get(nextEid) ?? 0) + 1)
+            for (let tryR = 0; tryR < 4 && !placed; tryR++) {
+              const nextMinR = requireHiddenSpawn ? 78 + tryR * 28 : 22
+              const nextMaxR = requireHiddenSpawn ? 280 + tryR * 45 : 340
+              const nextEid = findSpreadSpawnEdge(graph, px, pz, nextMinR, nextMaxR, edgeMap, rng, c.isBus || rng() < 0.72)
+              edgeMap.set(nextEid, (edgeMap.get(nextEid) ?? 0) + 1)
+              placed = placeCarOnEdge(
+                c,
+                nextEid,
+                graph,
+                px,
+                pz,
+                rng,
+                edgeMap.get(nextEid) ?? 0,
+                cars,
+                i,
+                camFx,
+                camFz,
+                requireHiddenSpawn,
+              )
+            }
           }
-          if (placeCarOnEdge(c, nextEid, graph, px, pz, rng, usedEdges?.get(nextEid) ?? 0)) {
+          if (placed) {
             c.recoilX = 0; c.recoilZ = 0; c.recoilVx = 0; c.recoilVz = 0; c.yawRate = 0; c.crashTimer = 0
             spawnCounterRef.current++
-          } else {
+          } else if (invalidPos) {
             failCounterRef.current++
             continue
           }
@@ -1246,8 +1292,13 @@ function OsmAiTrafficLayer({
 
         const activeEdge = graph.edges[c.edgeId]
         if (!activeEdge) continue
+        const dyn = c.dynamics
         const zoneFactor = isDistant ? 1.0 : getZoneTrafficFactor(c.x, c.z)
-        let desired = Math.min(c.isBus ? 10.5 : 14.5, activeEdge.speedLimitMs * (zoneFactor > 1.25 ? 0.72 : 0.92))
+        const baseCap = dyn.kind === 'truck' ? 9.8 : dyn.kind === 'bus' ? 10.6 : dyn.kind === 'bike' ? 13.8 : 14.5
+        let desired = Math.min(
+          baseCap,
+          activeEdge.speedLimitMs * c.cruiseFactor * (zoneFactor > 1.25 ? 0.72 : 0.94),
+        )
 
         // Crash emergency braking & gradual recovery
         if (c.crashTimer > 0) {
@@ -1255,16 +1306,32 @@ function OsmAiTrafficLayer({
           desired = 0
         }
 
-        // 1. Traffic signal obedience
+        // Pre-select upcoming edge cleanly so vehicles brake realistically for sharp junction turns
         const endNode = graph.nodes[activeEdge.to]
-        const sig = endNode ? graph.signalByNode.get(endNode.id) : undefined
         const distToEnd = (1 - c.t) * activeEdge.length
+        if (c.nextEdgeId < 0 && c.t > 0.62) {
+          const preNext = pickNextOsmEdge(activeEdge, graph, rng)
+          if (preNext) c.nextEdgeId = preNext.id
+        }
+        if (c.nextEdgeId >= 0 && distToEnd < 18) {
+          const nxt = graph.edges[c.nextEdgeId]
+          if (nxt) {
+            const turnDot = Math.sin(activeEdge.heading) * Math.sin(nxt.heading) + Math.cos(activeEdge.heading) * Math.cos(nxt.heading)
+            if (turnDot < 0.76) {
+              desired = Math.min(desired, dyn.turnSpeedMps * (turnDot < 0.2 ? 0.78 : 0.92))
+            }
+          }
+        }
+
+        // 1. Physics-based traffic signal stopping (smooth deceleration to stop line)
+        const sig = endNode ? graph.signalByNode.get(endNode.id) : undefined
         let stoppedAtSignal = false
-        if (sig && distToEnd > 2 && distToEnd < 26) {
+        if (sig && distToEnd > 1.5 && distToEnd < 32) {
           const aspect = getSignalAspectForHeading(sig, osmWorld.elapsedSec, activeEdge.heading)
-          if (aspect === 'red' || (aspect === 'yellow' && distToEnd > 7.5)) {
-            desired = distToEnd < 8.5 ? 0 : Math.min(desired, (distToEnd - 6.5) * 0.65)
-            stoppedAtSignal = distToEnd < 10
+          if (aspect === 'red' || (aspect === 'yellow' && distToEnd > 8.0)) {
+            const sigTarget = computeSignalApproachSpeed(distToEnd, 6.2, desired, dyn.brakeMps2)
+            desired = Math.min(desired, sigTarget)
+            stoppedAtSignal = distToEnd < 10.5 && sigTarget < 0.9
           }
         }
 
@@ -1309,16 +1376,25 @@ function OsmAiTrafficLayer({
             if (dx * dx + dz * dz > 26 * 26) continue
             const fwd = dx * fwdX + dz * fwdZ
             const lat = Math.abs(dx * fwdZ - dz * fwdX)
-            const minGap = c.radius + other.radius + 4.0
-            if (fwd > 0 && fwd < minGap + 9 && lat < 2.35) {
-              if (fwd < minGap) {
+            const minGap = c.halfLength + other.halfLength + 3.2 + Math.max(0, c.speed * 0.85)
+            if (fwd > 0 && fwd < minGap + 11 && lat < c.halfWidth + other.halfWidth + 0.65) {
+              if (fwd < minGap * 0.88) {
                 desired = 0
               } else {
-                desired = Math.min(desired, other.speed * 0.88)
-                if (activeEdge.width >= 9.2 && other.speed < 4.5 && !stoppedAtSignal && !c.isBus) wantsOvertake = true
+                const headwayFactor = Math.max(0, Math.min(1, (fwd - minGap * 0.88) / Math.max(2, minGap * 0.55)))
+                desired = Math.min(desired, other.speed * (0.85 + 0.15 * headwayFactor))
+                const canPass =
+                  !stoppedAtSignal &&
+                  !c.isBus &&
+                  dyn.kind !== 'truck' &&
+                  (dyn.nimblePass ? activeEdge.width >= 6.8 : activeEdge.width >= 9.0) &&
+                  other.speed < desired - 2.2
+                if (canPass) wantsOvertake = true
               }
             }
-            if (Math.abs(fwd) < 9.5 && lat >= 1.8 && lat < 4.6) overtakeBlocked = true
+            if (Math.abs(fwd) < c.halfLength + other.halfLength + 4.8 && lat >= 1.55 && lat < 4.5) {
+              overtakeBlocked = true
+            }
           }
 
           // Also avoid driving straight through nearby parked vehicles!
@@ -1330,29 +1406,40 @@ function OsmAiTrafficLayer({
               if (dx * dx + dz * dz > 16 * 16) continue
               const fwd = dx * fwdX + dz * fwdZ
               const lat = Math.abs(dx * fwdZ - dz * fwdX)
-              if (fwd > 0 && fwd < c.halfLength + pb.halfLength + 3.2 && lat < c.halfWidth + pb.halfWidth + 0.55) {
-                desired = Math.min(desired, fwd < c.halfLength + pb.halfLength + 1.4 ? 0 : 3.0)
-                if (!stoppedAtSignal && !c.isBus) wantsOvertake = true
+              if (fwd > 0 && fwd < c.halfLength + pb.halfLength + 3.6 && lat < c.halfWidth + pb.halfWidth + 0.55) {
+                desired = Math.min(desired, fwd < c.halfLength + pb.halfLength + 1.5 ? 0 : 2.8)
+                if (!stoppedAtSignal && !c.isBus && dyn.kind !== 'truck') wantsOvertake = true
               }
             }
           }
         }
 
-        const targetOvertake = wantsOvertake && !overtakeBlocked ? -1.4 : 0
-        c.overtakeOffset += (targetOvertake - c.overtakeOffset) * Math.min(1, dt * 2.2)
+        const overtakeShift = dyn.kind === 'bike' ? -1.15 : -1.45
+        const targetOvertake = wantsOvertake && !overtakeBlocked ? overtakeShift : 0
+        c.overtakeOffset += (targetOvertake - c.overtakeOffset) * Math.min(1, dt * (dyn.nimblePass ? 2.8 : 2.0))
 
-        const rate = c.crashTimer > 0 ? 7.8 : desired < c.speed ? 5.2 : 3.0
-        c.speed += (desired - c.speed) * Math.min(1, dt * rate)
-        if (Math.abs(c.speed) < 0.05) c.speed = 0
+        // Realistic asymmetric acceleration & braking per vehicle class
+        const maxAccel = c.crashTimer > 0 ? dyn.brakeMps2 * 1.6 : desired < c.speed ? dyn.brakeMps2 : dyn.accelMps2
+        const dv = desired - c.speed
+        const maxDv = maxAccel * dt
+        c.speed += Math.max(-maxDv, Math.min(maxDv, dv))
+        if (Math.abs(c.speed) < 0.04) c.speed = 0
 
         if (c.speed < 0.25 && !stoppedAtSignal && c.crashTimer <= 0) {
           c.stuckSec += dt
-          if (c.stuckSec > 5.5) {
-            _reusedEdgeMap.clear()
-            const respawnEid = findSpreadSpawnEdge(graph, px, pz, 40, 260, _reusedEdgeMap, rng, true)
-            if (placeCarOnEdge(c, respawnEid, graph, px, pz, rng, i)) {
-              c.recoilX = 0; c.recoilZ = 0; c.recoilVx = 0; c.recoilVz = 0; c.yawRate = 0
-              spawnCounterRef.current++
+          if (c.stuckSec > 6.5) {
+            // NEVER pop/vanish in front of the player! Only recycle when hidden outside view.
+            const isVisibleFront = cDist < 120 && cDotCam > 0.15 * cDist
+            if (isVisibleFront) {
+              c.overtakeOffset = c.overtakeOffset < -0.2 ? 0.6 : -1.1
+              c.stuckSec = 3.5
+            } else {
+              _reusedEdgeMap.clear()
+              const respawnEid = findSpreadSpawnEdge(graph, px, pz, 80, 300, _reusedEdgeMap, rng, true)
+              if (placeCarOnEdge(c, respawnEid, graph, px, pz, rng, i, cars, i, camFx, camFz, true)) {
+                c.recoilX = 0; c.recoilZ = 0; c.recoilVx = 0; c.recoilVz = 0; c.yawRate = 0
+                spawnCounterRef.current++
+              }
             }
           }
         } else {
@@ -1363,7 +1450,8 @@ function OsmAiTrafficLayer({
           const stepT = (c.speed * effDt) / Math.max(1.5, activeEdge.length)
           c.t += stepT
           if (c.t >= 1) {
-            let next = pickNextOsmEdge(activeEdge, graph, rng)
+            let next = (c.nextEdgeId >= 0 ? graph.edges[c.nextEdgeId] : undefined) ?? pickNextOsmEdge(activeEdge, graph, rng)
+            c.nextEdgeId = -1
             if (c.isBus && endNode && BUS_ROUTES[c.busRouteIdx]) {
               const r = BUS_ROUTES[c.busRouteIdx]
               const goalStop = r.stops[c.busStopIdx % r.stops.length]
@@ -1392,10 +1480,15 @@ function OsmAiTrafficLayer({
               c.edgeId = next.id
               c.t = 0.02
             } else {
+              // Dead-end edge: recycle invisibly onto an off-screen road edge
               _reusedEdgeMap.clear()
-              c.edgeId = findSpreadSpawnEdge(graph, px, pz, 45, 290, _reusedEdgeMap, rng, true)
-              c.t = 0.06
-              spawnCounterRef.current++
+              const fallbackEid = findSpreadSpawnEdge(graph, px, pz, 80, 310, _reusedEdgeMap, rng, true)
+              if (placeCarOnEdge(c, fallbackEid, graph, px, pz, rng, i, cars, i, camFx, camFz, true)) {
+                spawnCounterRef.current++
+              } else {
+                c.t = 0.96
+                c.speed = 0
+              }
             }
           } else if (c.t < 0) {
             c.t = 0
@@ -1419,8 +1512,8 @@ function OsmAiTrafficLayer({
         const finalEdge = graph.edges[c.edgeId]
         if (!finalEdge) continue
         if (!skipHeavy) {
-          const maxLaneShift = Math.max(0.35, finalEdge.width * 0.22)
-          const clampedOffset = Math.max(-maxLaneShift, Math.min(maxLaneShift, c.laneExtra + c.overtakeOffset))
+          const laneCount: 1 | 2 = finalEdge.width >= 9.0 ? 2 : 1
+          const clampedOffset = clampLaneOffset(c.laneExtra + c.overtakeOffset, finalEdge.width, c.halfWidth * 2, laneCount)
           const pose = sampleOsmEdgeLanePose(finalEdge, graph, c.t, clampedOffset)
           if (!Number.isFinite(pose.x) || !Number.isFinite(pose.y) || !Number.isFinite(pose.z)) continue
           c.x = pose.x + c.recoilX
@@ -1532,23 +1625,29 @@ function OsmAiTrafficLayer({
         }
       }
 
-      // Gentle corridor replenishment scaled to actual targetCars (never forces excess vehicles!)
+      // Seamless off-screen corridor replenishment: only recycle far off-screen cars onto road spots outside the player's view!
       replenishTimerRef.current += dt
       if (replenishTimerRef.current >= 2.2) {
         replenishTimerRef.current = 0
-        const desiredNear = Math.min(cars.length, Math.min(8, Math.ceil(cars.length * 0.75)))
+        const desiredNear = Math.min(cars.length, Math.min(10, Math.ceil(cars.length * 0.78)))
         if (visibleCount < desiredNear && cars.length > 0) {
-          const nearCorridor = findCorridorEdges(graph, px, pz, 12, true)
+          const nearCorridor = findCorridorEdges(graph, px, pz, 24, true)
           if (nearCorridor.length > 0) {
-            let needed = Math.min(4, desiredNear - visibleCount)
+            let needed = Math.min(3, desiredNear - visibleCount)
             for (let idx = 0; idx < cars.length && needed > 0; idx++) {
               const car = cars[idx]
-              if (Math.hypot(car.x - px, car.z - pz) < 280) continue
-              const eid = nearCorridor[idx % nearCorridor.length]
-              if (placeCarOnEdge(car, eid, graph, px, pz, rng, idx)) {
-                car.recoilX = 0; car.recoilZ = 0; car.recoilVx = 0; car.recoilVz = 0; car.yawRate = 0; car.crashTimer = 0
-                spawnCounterRef.current++
-                needed--
+              const carDist = Math.hypot(car.x - px, car.z - pz)
+              const carDot = (car.x - px) * camFx + (car.z - pz) * camFz
+              // Only recycle cars already far away AND outside the player's forward view
+              if (carDist < 260 || (carDist < 360 && carDot > 0.1 * carDist)) continue
+              for (let ei = 0; ei < nearCorridor.length; ei++) {
+                const eid = nearCorridor[(idx + ei) % nearCorridor.length]
+                if (placeCarOnEdge(car, eid, graph, px, pz, rng, idx + ei, cars, idx, camFx, camFz, true)) {
+                  car.recoilX = 0; car.recoilZ = 0; car.recoilVx = 0; car.recoilVz = 0; car.yawRate = 0; car.crashTimer = 0
+                  spawnCounterRef.current++
+                  needed--
+                  break
+                }
               }
             }
           }
@@ -1573,7 +1672,7 @@ function OsmAiTrafficLayer({
           s.officialKind ? !!officialTemplatesRef.current[s.officialKind] : s.glbLoaded,
         ).length
         stats.loadedGlbModels = loadedCount
-        stats.fallbackModels = fleetRef.current.length - loadedCount
+        stats.fallbackModels = 0
         stats.failedGlbModels = fleetRef.current.filter((s) => s.glbFailed).length
         stats.playerX = px
         stats.playerZ = pz
@@ -1599,8 +1698,9 @@ function OsmAiTrafficLayer({
       {cars.map((c, idx) => {
         const slot = fleet[c.rigIndex]
         const rig = slot?.active
-        if (!rig || rig.bodyParts.length === 0) return null
-        const officialTpl = slot.officialKind ? officialTemplates[slot.officialKind] : undefined
+        const officialTpl = slot?.officialKind ? officialTemplates[slot.officialKind] : undefined
+        const glbRigReady = !!slot && !slot.officialKind && slot.glbLoaded && !!rig && rig.bodyParts.length > 0
+        if (!slot || (!officialTpl && !glbRigReady)) return null
         const hideOccupants = !!officialTpl && slot.officialKind === 'modern'
         return (
           <group
@@ -1624,7 +1724,7 @@ function OsmAiTrafficLayer({
               <>
                 {rig.bodyParts.map((part, pi) => (
                   <mesh
-                    key={`${slot.glbLoaded ? 'g' : 'f'}-${pi}`}
+                    key={`g-${pi}`}
                     geometry={part.geo}
                     material={part.mat}
                     castShadow={false}
@@ -1634,7 +1734,7 @@ function OsmAiTrafficLayer({
                 ))}
                 {rig.wheels.map((w, wi) => (
                   <mesh
-                    key={`${slot.glbLoaded ? 'gw' : 'fw'}-${wi}`}
+                    key={`gw-${wi}`}
                     ref={(el) => {
                       if (!carWheelRefs.current[idx]) carWheelRefs.current[idx] = []
                       carWheelRefs.current[idx][wi] = el
@@ -2066,24 +2166,32 @@ function OsmParkedVehiclesLayer({
   parkCount: number
 }) {
   const PARK_COUNT = Math.max(0, Math.min(14, parkCount))
+  const fleetRef = useRef<TrafficFleetSlot[]>(sharedFleet)
+  useEffect(() => {
+    fleetRef.current = sharedFleet
+  }, [sharedFleet])
+  const officialTemplatesRef = useRef<OfficialTemplateMap>(officialTemplates)
+  useEffect(() => {
+    officialTemplatesRef.current = officialTemplates
+  }, [officialTemplates])
+
   const parkRigPool = useMemo(() => {
     const officialIdxs: number[] = []
-    const otherIdxs: number[] = []
-    sharedFleet.forEach((s, idx) => {
+    const otherGlbIdxs: number[] = []
+    fleetRef.current.forEach((s, idx) => {
       if (s.key.includes('bus') || s.key.includes('truck')) return
       if (s.officialKind) officialIdxs.push(idx)
-      else otherIdxs.push(idx)
+      else if (s.glbUrl) otherGlbIdxs.push(idx)
     })
-    // Bias naturally toward official autos, scooters & taxis while retaining city variety
-    if (officialIdxs.length === 0) return otherIdxs
+    if (officialIdxs.length === 0) return otherGlbIdxs
     const mixed: number[] = []
-    const maxLen = Math.max(officialIdxs.length, otherIdxs.length)
+    const maxLen = Math.max(officialIdxs.length, otherGlbIdxs.length)
     for (let i = 0; i < maxLen; i++) {
       if (i < officialIdxs.length) mixed.push(officialIdxs[i])
-      if (i < otherIdxs.length && i % 2 === 0) mixed.push(otherIdxs[i])
+      if (i < otherGlbIdxs.length) mixed.push(otherGlbIdxs[i])
     }
     return mixed
-  }, [sharedFleet])
+  }, [sharedFleet.length])
 
   const placeParked = (
     item: ParkedVehicle,
@@ -2137,7 +2245,7 @@ function OsmParkedVehiclesLayer({
     const list: ParkedVehicle[] = []
     for (let i = 0; i < PARK_COUNT; i++) {
       const rigIdx = parkRigPool[i % parkRigPool.length]
-      const slot = sharedFleet[rigIdx]
+      const slot = fleetRef.current[rigIdx]
       const rig = slot?.fallback
       const len = rig?.length ?? 3.5
       const wid = rig?.width ?? 1.7
@@ -2180,7 +2288,7 @@ function OsmParkedVehiclesLayer({
     }
     osmWorld.trafficStats.parkedCount = list.length
     return list
-  }, [graph, parkRigPool, sharedFleet, PARK_COUNT])
+  }, [graph, parkRigPool, PARK_COUNT])
 
   const parkedRefs = useRef<Array<Group | null>>([])
   const parkedPhysPoolRef = useRef<VehiclePhysicsBody[]>([])
@@ -2211,11 +2319,17 @@ function OsmParkedVehiclesLayer({
         lastCenterRef.current = [px, pz]
         corridor = findCorridorEdges(graph, px, pz, 18, false)
       }
-      const pBodies = parkedPhysPoolRef.current
-      pBodies.length = parked.length
+      const pBodies: VehiclePhysicsBody[] = []
       let visCount = 0
       for (let i = 0; i < parked.length; i++) {
         const pv = parked[i]
+        const pSlot = fleetRef.current[pv.rigIndex]
+        // Only collide with & show parked vehicles whose genuine GLB model has finished loading!
+        if (!isSlotGlbReady(pSlot, officialTemplatesRef.current)) {
+          const unloadedGrp = parkedRefs.current[i]
+          if (unloadedGrp) unloadedGrp.visible = false
+          continue
+        }
         const d = Math.hypot(pv.x - px, pv.z - pz)
         if (forceReseed || d > 250) {
           for (let tries = 0; tries < 5; tries++) {
@@ -2277,7 +2391,7 @@ function OsmParkedVehiclesLayer({
           }
         }
 
-        let pb = pBodies[i]
+        let pb = parkedPhysPoolRef.current[i]
         if (!pb) {
           pb = {
             id: fbKey,
@@ -2291,7 +2405,7 @@ function OsmParkedVehiclesLayer({
             mass: pv.mass,
             isParked: true,
           }
-          pBodies[i] = pb
+          parkedPhysPoolRef.current[i] = pb
         } else if (activeRecoil || forceReseed || d <= 100) {
           pb.x = pv.x
           pb.y = pv.y
@@ -2302,6 +2416,7 @@ function OsmParkedVehiclesLayer({
           pb.yawRate = pv.yawRate
           pb.damage = pv.damage
         }
+        pBodies.push(pb)
 
         const grp = parkedRefs.current[i]
         const vis = d <= 190
@@ -2330,9 +2445,11 @@ function OsmParkedVehiclesLayer({
     <group name="osm_parked_vehicles">
       {parked.map((pv, idx) => {
         const slot = sharedFleet[pv.rigIndex]
-        const rig = slot?.fallback
-        if (!slot || !rig || rig.bodyParts.length === 0) return null
-        const officialTpl = slot.officialKind ? officialTemplates[slot.officialKind] : undefined
+        const rig = slot?.active
+        const officialTpl = slot?.officialKind ? officialTemplates[slot.officialKind] : undefined
+        const glbRigReady = !!slot && !slot.officialKind && slot.glbLoaded && !!rig && rig.bodyParts.length > 0
+        // Strictly render only loaded GLB parked vehicles — never boxy fallback placeholders!
+        if (!slot || (!officialTpl && !glbRigReady)) return null
         return (
           <group
             key={pv.id}
@@ -2351,7 +2468,7 @@ function OsmParkedVehiclesLayer({
               <>
                 {rig.bodyParts.map((part, pi) => (
                   <mesh
-                    key={pi}
+                    key={`pg-${pi}`}
                     geometry={part.geo}
                     material={part.mat}
                     castShadow={false}
@@ -2361,7 +2478,7 @@ function OsmParkedVehiclesLayer({
                 ))}
                 {rig.wheels.map((w, wi) => (
                   <mesh
-                    key={`pw-${wi}`}
+                    key={`pgw-${wi}`}
                     geometry={w.geo}
                     material={w.mat}
                     position={w.offset}
@@ -2392,8 +2509,8 @@ export function OsmTrafficAndPeds({
 }) {
   const pedPositionsRef = useRef<Array<{ x: number; z: number }>>([])
   const parkCount = trafficDensity <= 8 ? 6 : trafficDensity <= 12 ? 8 : trafficDensity <= 18 ? 10 : 14
-  // Shared zero-network sculpted fallback fleet reused cleanly by AI traffic AND curbside parked cars
-  const sharedFleet = useMemo(() => buildFallbackTrafficFleet(), [])
+  // Shared GLB-only traffic fleet reused cleanly by AI traffic AND curbside parked vehicles
+  const [sharedFleet, setSharedFleet] = useState<TrafficFleetSlot[]>(() => buildFallbackTrafficFleet())
   // Load official bundled GLBs (auto.glb, scooter.glb, taxi.glb) ONCE and share across AI + parked vehicles
   const [officialTemplates, setOfficialTemplates] = useState<OfficialTemplateMap>({})
 
@@ -2406,6 +2523,62 @@ export function OsmTrafficAndPeds({
         setOfficialTemplates((prev) => (prev[kind] === tpl ? prev : { ...prev, [kind]: tpl }))
       })
     }
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Single non-blocking cached GLB loader shared by BOTH AI traffic and curbside parked cars
+  useEffect(() => {
+    let cancelled = false
+    const loader = new GLTFLoader()
+    const uniqueEntries = new Map<string, { name: string; targetLength: number }>()
+    for (const s of sharedFleet) {
+      if (s.glbUrl && !s.glbLoaded && !uniqueEntries.has(s.glbUrl)) {
+        uniqueEntries.set(s.glbUrl, { name: s.fallback.name, targetLength: s.targetLength })
+      }
+    }
+
+    for (const [url, meta] of uniqueEntries) {
+      let cachedPromise = _nonOfficialGlbRigCache.get(url)
+      if (!cachedPromise) {
+        cachedPromise = new Promise<VehicleRig | null>((resolve) => {
+          loader.load(
+            url,
+            (gltf) => {
+              try {
+                resolve(buildRigFromGltfScene(gltf.scene, meta.name, meta.targetLength))
+              } catch (err) {
+                console.warn(`[AiTraffic] GLB parse failed for ${meta.name} (${url}), skipping slot:`, err)
+                resolve(null)
+              }
+            },
+            undefined,
+            (err) => {
+              console.warn(`[AiTraffic] Failed to load GLB ${url}, skipping slot:`, err)
+              resolve(null)
+            },
+          )
+        })
+        _nonOfficialGlbRigCache.set(url, cachedPromise)
+      }
+
+      cachedPromise.then((glbRig) => {
+        if (cancelled) return
+        setSharedFleet((prev) => {
+          let changed = false
+          const next = prev.map((slot) => {
+            if (slot.glbUrl !== url || slot.glbLoaded) return slot
+            changed = true
+            return glbRig
+              ? { ...slot, active: glbRig, glbLoaded: true, glbFailed: false }
+              : { ...slot, glbFailed: true }
+          })
+          return changed ? next : prev
+        })
+      })
+    }
+
     return () => {
       cancelled = true
     }
