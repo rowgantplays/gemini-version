@@ -22,7 +22,6 @@ import e from './building_E.glb?url'
 import f from './building_F.glb?url'
 import g from './building_G.glb?url'
 import h from './building_H.glb?url'
-import c1 from './car_hatchback.glb?url'
 import c2 from './car_sedan.glb?url'
 import c3 from './car_stationwagon.glb?url'
 import c4 from './car_police.glb?url'
@@ -37,10 +36,9 @@ import coach from './coach.glb?url'
 import city from './city.glb?url'
 import shuttle from './shuttle.glb?url'
 import auto from './auto.glb?url'
-import taxi from './car_taxi.glb?url'
 
 export const BUILDINGS = [a, b, c, d, e, f, g, h]
-export const CARS = [coupe, modern, c1, c2, c3, c4, taxi]
+export const CARS = [coupe, modern, c2, c3, c4]
 export const COUPE = [coupe]
 export const MODERN = [modern]
 export const RUIN = [ruin]
@@ -52,11 +50,9 @@ export const AUTO = [auto]
 export const FLEET_DEFS: [string, string, number][] = [
   [coupe, 'Coupe', 4.55],
   [modern, 'Modern Sedan', 4.7],
-  [c1, 'Hatchback', 4.0],
   [c2, 'Sedan', 4.45],
   [c3, 'Station Wagon', 4.55],
   [c4, 'Police Car', 4.45],
-  [taxi, 'Taxi', 4.45],
   [auto, 'Auto Rickshaw', 2.75],
   [auto, 'Auto Rickshaw B', 2.75],
   [van, 'Van', 4.8],

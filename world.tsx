@@ -25,6 +25,7 @@ import { ZONES, zoneData } from './zones'
 import { lamps } from './city'
 import { world } from './signals'
 import { vehicleNight } from './vehicleModels'
+import type { IstClockSnapshot } from './src/modules/istTime'
 
 const night = { value: 0 }
 function glow(test: string, light: string) {
@@ -135,6 +136,7 @@ export type Weather = 'clear' | 'fog' | 'rain' | 'storm'
 
 export function Atmosphere({
   time,
+  istClock,
   weather = 'clear',
   shadows,
   shadowMapSize = 1024,
@@ -145,6 +147,7 @@ export function Atmosphere({
   ambientOcclusion = true,
 }: {
   time: Time
+  istClock?: IstClockSnapshot
   weather?: Weather
   shadows: boolean
   shadowMapSize?: number
@@ -155,7 +158,15 @@ export function Atmosphere({
   ambientOcclusion?: boolean
 }) {
   const t = TIMES[time]
-  const dark = t.night === 1
+  const nightLevel = istClock ? istClock.nightFactor : t.night
+  const activePos = istClock ? istClock.celestialPos : t.pos
+  const activeSky = istClock ? istClock.skyHex : t.sky
+  const activeFog = istClock ? istClock.fogHex : t.fog
+  const activeSun = istClock ? istClock.sunHex : t.sun
+  const activeGround = istClock ? istClock.groundHex : t.ground
+  const activePower = istClock ? istClock.sunPower : t.power
+  const activeAmb = istClock ? istClock.ambPower : t.amb
+  const dark = nightLevel >= 0.88
   const overcast = weather === 'rain' || weather === 'storm'
   const envEnabled = reflectionQuality !== 'Off'
   const skyColor =
@@ -171,8 +182,8 @@ export function Atmosphere({
           ? dark
             ? '#162033'
             : '#cbd5dc'
-          : t.sky
-  const fogColor = weather === 'fog' ? (dark ? '#1e293b' : '#b7c7cf') : overcast ? skyColor : t.fog
+          : activeSky
+  const fogColor = weather === 'fog' ? (dark ? '#1e293b' : '#b7c7cf') : overcast ? skyColor : activeFog
   const baseFogFar = Math.max(420, viewDistance + 600)
   const fogNear =
     weather === 'fog'
@@ -192,13 +203,13 @@ export function Atmosphere({
           : Math.max(1850, baseFogFar)
   const sunPower =
     (weather === 'storm'
-      ? t.power * 0.42
+      ? activePower * 0.42
       : weather === 'rain'
-        ? t.power * 0.64
+        ? activePower * 0.64
         : weather === 'fog'
-          ? t.power * 0.72
-          : t.power) * (lightingQuality === 'Enhanced' ? 1.08 : lightingQuality === 'Basic' ? 0.92 : 1.0)
-  const ambPower = (overcast ? t.amb * 0.85 : t.amb) * (ambientOcclusion ? 0.92 : 1.08)
+          ? activePower * 0.72
+          : activePower) * (lightingQuality === 'Enhanced' ? 1.08 : lightingQuality === 'Basic' ? 0.92 : 1.0)
+  const ambPower = (overcast ? activeAmb * 0.85 : activeAmb) * (ambientOcclusion ? 0.92 : 1.08)
   const shadowHalf = Math.max(40, shadowDistance)
 
   const { gl, scene } = useThree()
@@ -223,9 +234,9 @@ export function Atmosphere({
   }, [gl, scene, envEnabled])
 
   useEffect(() => {
-    night.value = overcast && !dark ? Math.max(t.night, 0.35) : t.night
-    vehicleNight.value = overcast && !dark ? Math.max(t.night, 0.45) : t.night
-  }, [t, overcast, dark])
+    night.value = overcast && !dark ? Math.max(nightLevel, 0.35) : nightLevel
+    vehicleNight.value = overcast && !dark ? Math.max(nightLevel, 0.45) : nightLevel
+  }, [nightLevel, overcast, dark])
 
   // Follow player across all 31 Karnataka districts with texel-snapped shadow frustum + gently drifting clouds
   useFrame(({ clock }) => {
@@ -241,7 +252,7 @@ export function Atmosphere({
     lastSnap.current[0] = sx
     lastSnap.current[1] = sz
     sun.target.position.set(sx, 0, sz)
-    sun.position.set(sx + t.pos[0] * 0.85, t.pos[1], sz + t.pos[2] * 0.85)
+    sun.position.set(sx + activePos[0] * 0.85, activePos[1], sz + activePos[2] * 0.85)
     sun.target.updateMatrixWorld()
   })
 
@@ -252,19 +263,19 @@ export function Atmosphere({
       {!dark && !overcast && weather !== 'fog' && (
         <Sky
           distance={Math.max(2800, viewDistance + 1200)}
-          sunPosition={t.pos}
-          turbidity={t.turbidity}
-          rayleigh={t.rayleigh}
+          sunPosition={activePos}
+          turbidity={t.turbidity + nightLevel * 2.5}
+          rayleigh={Math.max(0.35, t.rayleigh * (1 - nightLevel * 0.45))}
           mieCoefficient={0.005}
           mieDirectionalG={0.78}
         />
       )}
-      <hemisphereLight args={[skyColor, ambientOcclusion ? new Color(t.ground).multiplyScalar(0.72) : t.ground, ambPower]} />
+      <hemisphereLight args={[skyColor, ambientOcclusion ? new Color(activeGround).multiplyScalar(0.72) : activeGround, ambPower]} />
       <directionalLight
         ref={sunRef}
         key={`${shadows}-${shadowMapSize}-${shadowHalf}`}
-        position={t.pos}
-        color={overcast ? '#cbd5e1' : t.sun}
+        position={activePos}
+        color={overcast ? '#cbd5e1' : activeSun}
         intensity={sunPower}
         castShadow={shadows && shadowMapSize > 0}
         shadow-mapSize={[Math.max(256, shadowMapSize), Math.max(256, shadowMapSize)]}
@@ -280,7 +291,7 @@ export function Atmosphere({
       />
       {lightingQuality === 'Enhanced' && (
         <directionalLight
-          position={[-t.pos[0] * 0.7, 55, -t.pos[2] * 0.7]}
+          position={[-activePos[0] * 0.7, 55, -activePos[2] * 0.7]}
           color={dark ? '#4f6eb8' : '#b8d8ff'}
           intensity={dark ? 0.25 : overcast ? 0.22 : 0.34}
         />
@@ -295,17 +306,17 @@ export function Atmosphere({
         >
           <sphereGeometry args={[1, 10, 7]} />
           <meshStandardMaterial
-            color={overcast ? '#667584' : time === 'Evening' ? '#f5c7a9' : time === 'Morning' ? '#f5e6d5' : '#f2f6fa'}
+            color={overcast ? '#667584' : nightLevel > 0.25 ? '#f5c7a9' : time === 'Morning' ? '#f5e6d5' : '#f2f6fa'}
             roughness={0.98}
             metalness={0}
             transparent
-            opacity={overcast ? 0.78 : time === 'Day' ? 0.62 : 0.46}
+            opacity={overcast ? 0.78 : Math.max(0.28, (time === 'Day' ? 0.62 : 0.46) * (1 - nightLevel * 0.35))}
             fog={false}
             depthWrite={false}
           />
         </instancedMesh>
       )}
-      {t.night > 0 && (
+      {nightLevel > 0.08 && (
         <instancedMesh
           args={[undefined, undefined, lamps.length]}
           ref={place(lamps.map(([x, , z]) => [x, 0.27, z, 1, 1, 1]))}
@@ -314,7 +325,7 @@ export function Atmosphere({
           <meshBasicMaterial
             color="#ffba5a"
             transparent
-            opacity={0.26 * t.night}
+            opacity={0.26 * nightLevel}
             blending={AdditiveBlending}
             depthWrite={false}
           />

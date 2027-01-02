@@ -1,0 +1,184 @@
+# ADDITIONAL GAME UPGRADE – HEALTH, DAMAGE, HIT EFFECTS AND HUD CUSTOMISATION
+
+Upgrade my existing Rapid Taxi World project. Do not create a new game or remove existing features. Integrate everything with the current character, NPC, police, weapon, kill feed and mobile control systems.
+
+## 1. PLAYER HEALTH BAR
+
+Add a permanent player health bar in a suitable top corner of the screen.
+
+- Clearly display current health.
+- Show health reduction when the player is hit by NPCs, police or weapons.
+- Add visual feedback when health becomes critical.
+- Update instantly when damage is received.
+- Keep the health bar visible during walking, driving, aiming and missions.
+- Make it readable on mobile, tablet and desktop.
+- Do not obstruct the minimap, mission information or other important HUD elements.
+
+## 2. NPC AND POLICE HEALTH BARS
+
+Add health bars for NPCs and police officers.
+
+- Display an NPC's health bar only after the player starts damaging or attacking that NPC.
+- Display the health bar above the NPC or police character.
+- Update health accurately after every hit.
+- Hide the health bar when the player moves away or stops targeting the NPC.
+- Remove the health bar when the NPC is eliminated.
+- Do not display health bars permanently over every NPC in the city.
+- Use the existing damage and health system if available.
+
+## 3. DAMAGE AND ELIMINATION SYSTEM
+
+Implement a consistent damage system for player, NPCs and police.
+
+Use these weapon damage values:
+
+| Weapon | Damage requirement |
+|---|---|
+| Sniper rifle | One-shot elimination with a valid hit |
+| M4 | 5 shots to eliminate |
+| AK | 3 shots to eliminate |
+
+Use a consistent health and damage calculation so these shot counts work against a standard full-health NPC.
+
+M4 and AK must be automatic weapons:
+- Hold FIRE to continue firing.
+- Use the correct automatic fire rate.
+- Stop firing immediately when FIRE is released.
+- Prevent accidental extra shots after releasing the button.
+
+Do not add weapon recoil for now. Keep the weapon and camera stable while shooting.
+
+## 4. HIT EFFECTS
+
+Add satisfying visual hit effects.
+
+**Gun hit effects:**
+- Visible hit confirmation.
+- Small impact particles or effects.
+- Appropriate blood hit effect for characters, keeping it suitable for the game's visual style.
+- Different impact feedback for body hits and headshots if supported.
+- Clear hit marker when a bullet successfully damages a target.
+- No hit marker when the bullet misses.
+
+**Fist-fighting hit effects:**
+- Visible punch impact effect.
+- Character reaction animation when hit.
+- Small impact particles or hit flash.
+- Appropriate health reduction for each successful punch.
+- Smooth punch and reaction animations.
+
+Do not show effects when attacks miss. Avoid excessive particles that reduce mobile FPS.
+
+## 5. KILL FEED – ACTUAL ELIMINATIONS ONLY
+
+Improve the existing kill feed.
+
+Show an entry only when a character is actually eliminated.
+
+Required format:
+
+Player Name → NPC Name
+
+NPC Name → Player Name
+
+Police Name → Player Name
+
+NPC Name → NPC Name
+
+Examples:
+
+Player → Raju
+
+Police Officer Ravi → Player
+
+NPC Kiran → NPC Manju
+
+Requirements:
+- Use the actual fictional names assigned to NPCs and police.
+- If the player eliminates an NPC, display that NPC's name.
+- If an NPC or police officer eliminates the player, display the actual killer's name.
+- Do not show entries for ordinary hits, damage or unfinished attacks.
+- Do not generate fake kill messages.
+- Do not display generic labels such as Enemy 1 or Police 2 when a proper name exists.
+- Show the kill feed only after a confirmed elimination.
+- Keep the feed compact and mobile-friendly.
+
+## 6. UNIVERSAL ON-SCREEN BUTTON EDITOR
+
+IMPORTANT: Expand the planned control editor into a universal HUD and button customisation system.
+
+Every on-screen interactive button and control must be rearrangeable from Phone → Settings → Edit Controls.
+
+This must include:
+- Character movement joystick.
+- Sprint.
+- Jump.
+- Crouch.
+- Interact.
+- Aim.
+- Fire.
+- Reload.
+- Weapon switch.
+- Phone button.
+- Map button.
+- Mission/job buttons.
+- Vehicle steering.
+- Accelerator.
+- Brake/reverse.
+- Handbrake.
+- Horn.
+- Camera change.
+- Vehicle exit.
+- Any other existing or newly added on-screen button.
+
+Do not restrict editing to only movement and driving buttons.
+
+The editing interface must allow:
+- Drag and reposition every button.
+- Resize each button independently.
+- Adjust transparency.
+- Restore individual buttons to default.
+- Reset the entire layout.
+- Save custom layouts.
+- Preview the layout while editing.
+- Prevent accidental button activation while rearranging controls.
+
+Add separate layouts for:
+1. On-foot gameplay.
+2. Vehicle driving.
+3. Combat and aiming.
+
+Also allow all other HUD buttons to be repositioned.
+
+Save every layout permanently and restore it after restarting the game.
+
+Ensure the editor works properly on different mobile screen sizes and tablets. Handle screen rotation and responsive scaling without losing saved layouts.
+
+## 7. PERFORMANCE AND TESTING
+
+- Reuse existing player and NPC health systems wherever possible.
+- Avoid duplicate damage calculations.
+- Ensure one bullet causes only one damage event.
+- Ensure NPC elimination happens only once.
+- Prevent dead NPCs from continuing to attack.
+- Prevent duplicate kill feed entries.
+- Ensure health bars disappear correctly when NPCs are removed.
+- Optimise hit effects for mobile performance.
+- Preserve all existing weapons, missions, police behaviour and saved progress.
+
+Test:
+1. Player receives damage from NPCs.
+2. Player receives damage from police.
+3. NPC health bar appears only after being hit.
+4. Police health bar appears only after being hit.
+5. Sniper eliminates a standard full-health NPC in one valid shot.
+6. M4 eliminates a standard full-health NPC in five shots.
+7. AK eliminates a standard full-health NPC in three shots.
+8. M4 and AK fire automatically while holding FIRE.
+9. No recoil is added.
+10. Gun and fist hit effects work.
+11. Kill feed shows only confirmed eliminations with correct names.
+12. Every on-screen button can be repositioned, resized and saved.
+13. All custom layouts survive restarting the game.
+
+FINAL RULE: Upgrade the existing Rapid Taxi World project only. Preserve all working features and test the complete integration before reporting success.

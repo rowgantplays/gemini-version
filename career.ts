@@ -222,9 +222,9 @@ export function evaluateCareerProgress(
     ['ch2_rain_run', curr.rainTrips >= 1],
     ['ch2_urgent', curr.fastTrips >= 1],
     ['ch2_reputation', curr.reputation >= 100],
-    ['ch3_buy_bike', hasBike || ownedVehicleIds.some((id) => id === 'scooter' || id === 'motorcycle')],
+    ['ch3_buy_bike', hasBike || ownedVehicleIds.includes('scooter')],
     ['ch3_bike_job', bikeTrips >= 1],
-    ['ch3_buy_car', hasCar || ownedVehicleIds.some((id) => ['hatchback', 'taxi', 'modern'].includes(id))],
+    ['ch3_buy_car', hasCar || ownedVehicleIds.includes('modern')],
     ['ch3_hire_driver', curr.hiredDrivers.length >= 1],
   ]
 

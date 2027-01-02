@@ -27,15 +27,13 @@ import {
   type VehicleRig,
   type WheelSpec,
 } from '../../vehicleModels'
-import { getHumanArchetypes, getHumanMaterial } from '../../humanModels'
 import { BUS_ROUTES } from '../../jobsSystem'
 import {
-  computeSeatedPose,
   getVehicleOccupantSpec,
-  selectOccupantArchetypeIndex,
-  type SeatSlot,
   type VehicleOccupantSpec,
 } from '../modules/vehicleOccupants'
+import { GlbSeatedOccupant } from './GlbSeatedOccupant'
+import { getSeatedNpcDef } from '../modules/npcCharacterLibrary'
 import {
   getSignalAspectForHeading,
   pickNextOsmEdge,
@@ -62,7 +60,15 @@ import {
   type OfficialGlbKind,
 } from '../modules/vehicleModelManager'
 import { estimateVehicleMass, type VehiclePhysicsBody } from '../modules/collisionPhysics'
-import { trafficBus } from '../modules/trafficBus'
+import {
+  queuePlayerDamage,
+  removeHealthBar,
+  trafficBus,
+  upsertHealthBar,
+  type PoliceHitTarget,
+} from '../modules/trafficBus'
+import { emitElimination } from '../modules/killFeed'
+import { getStableNpcName } from '../modules/npcNames'
 import {
   clampLaneOffset,
   computeSignalApproachSpeed,
@@ -96,6 +102,7 @@ interface AiCar {
   heading: number
   steerAngle: number
   wheelRot: number
+  wheelRadius: number
   radius: number
   halfLength: number
   halfWidth: number
@@ -151,6 +158,13 @@ interface OsmPed {
   y: number
   z: number
   heading: number
+  hp: number
+  alive: boolean
+  respawnTimer: number
+  lastHitAt: number
+  hitFlashTimer: number
+  hostileTimer: number
+  attackCooldown: number
 }
 
 interface ParkedVehicle {
@@ -474,70 +488,6 @@ class LayerErrorBoundary extends Component<
   }
 }
 
-function SeatedHuman({
-  seat,
-  archIndex,
-  steerAngle,
-  isBike,
-  seed,
-  humanMat,
-}: {
-  seat: SeatSlot
-  archIndex: number
-  steerAngle: number
-  isBike: boolean
-  seed: number
-  humanMat: ReturnType<typeof getHumanMaterial>
-}) {
-  const arch = useMemo(() => {
-    const all = getHumanArchetypes()
-    return all[Math.abs(archIndex) % all.length]
-  }, [archIndex])
-
-  const pose = useMemo(
-    () => computeSeatedPose(seat, 0, seed, steerAngle, 6, isBike),
-    [seat, seed, steerAngle, isBike],
-  )
-
-  return (
-    <group position={[seat.x, pose.originY, seat.z]} scale={seat.scale}>
-      <mesh
-        geometry={arch.bodyGeo}
-        material={humanMat}
-        rotation={[pose.torsoPitch, pose.torsoYaw, pose.torsoRoll]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.leftArmGeo}
-        material={humanMat}
-        position={[-0.22, 1.24, 0]}
-        rotation={[pose.leftArmX, 0, pose.leftArmZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.rightArmGeo}
-        material={humanMat}
-        position={[0.22, 1.24, 0]}
-        rotation={[pose.rightArmX, 0, pose.rightArmZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.leftLegGeo}
-        material={humanMat}
-        position={[-0.1, 0.72, 0]}
-        rotation={[pose.leftLegX, 0, pose.leftLegZ]}
-        frustumCulled={false}
-      />
-      <mesh
-        geometry={arch.rightLegGeo}
-        material={humanMat}
-        position={[0.1, 0.72, 0]}
-        rotation={[pose.rightLegX, 0, pose.rightLegZ]}
-        frustumCulled={false}
-      />
-    </group>
-  )
-}
 
 function createSolidVertexMat(): MeshStandardMaterial {
   return new MeshStandardMaterial({
@@ -676,14 +626,12 @@ export function buildFallbackTrafficFleet(): TrafficFleetSlot[] {
     make('auto_1', 2.75, normalizeSculptedRig('Auto Rickshaw', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
     make('taxi_1', 4.45, normalizeSculptedRig('Taxi', createSculptedCarGeometry('#facc15', 4.45, 0.08, true, 1.8), 4.45, vMat), undefined, 'modern'),
     make('scooter_1', 2.02, createScooterRig('#0d9488', '#334155', 'Scooter', false), undefined, 'scooter'),
-    make('hatch_1', 4.0, normalizeSculptedRig('Hatchback', createSculptedCarGeometry('#dc2626', 4.0, 0.06, false, 1.72), 4.0, vMat), findUrl('hatchback')),
     make('auto_2', 2.75, normalizeSculptedRig('Auto Rickshaw B', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
     make('sedan_1', 4.55, normalizeSculptedRig('Sedan', createSculptedCarGeometry('#2563eb', 4.55, 0.05, false, 1.82), 4.55, vMat), findUrl('sedan')),
     make('city_bus', 10.2, normalizeSculptedRig('City Bus', createSculptedBusGeometry(), 10.2, vMat), findUrl('city bus')),
     make('taxi_2', 4.45, normalizeSculptedRig('Taxi White', createSculptedCarGeometry('#f1f5f9', 4.45, 0.08, true, 1.8), 4.45, vMat), undefined, 'modern'),
     make('van_1', 4.8, normalizeSculptedRig('Delivery Van', createSculptedCarGeometry('#e2e8f0', 4.8, 0.56, false, 1.95), 4.8, vMat), findUrl('van')),
     make('scooter_2', 2.02, createScooterRig('#e11d48', '#1e293b', 'Scooter Red', false), undefined, 'scooter'),
-    make('hatch_2', 4.0, normalizeSculptedRig('Hatchback Silver', createSculptedCarGeometry('#cbd5e1', 4.0, 0.06, false, 1.72), 4.0, vMat), findUrl('hatchback')),
     make('auto_3', 2.75, normalizeSculptedRig('Auto Rickshaw C', createSculptedAutoGeometry(), 2.75, vMat), undefined, 'auto'),
     make('modern_1', 4.7, normalizeSculptedRig('Modern Sedan', createSculptedCarGeometry('#334155', 4.7, 0.04, false, 1.88), 4.7, vMat), findUrl('modern sedan')),
     make('mini_bus', 7.8, normalizeSculptedRig('Mini Bus', createSculptedBusGeometry(), 7.8, vMat), findUrl('mini bus')),
@@ -979,9 +927,6 @@ function OsmAiTrafficLayer({
   sharedFleet: TrafficFleetSlot[]
   officialTemplates: OfficialTemplateMap
 }) {
-  const humanMat = useMemo(() => getHumanMaterial(), [])
-  const archetypes = useMemo(() => getHumanArchetypes(), [])
-
   const fleet = sharedFleet
   const fleetRef = useRef<TrafficFleetSlot[]>(sharedFleet)
   useEffect(() => {
@@ -1007,7 +952,6 @@ function OsmAiTrafficLayer({
     const baseFleet = fleetRef.current
     if (baseFleet.length === 0) return []
     const rng = seededRng(202607)
-    const archRoles = archetypes.map((a) => a.role)
     const usedEdges = new Map<number, number>()
     const list: AiCar[] = []
 
@@ -1056,7 +1000,7 @@ function OsmAiTrafficLayer({
       )
       const paxArches: number[] = []
       for (let p = 0; p < paxCount; p++) {
-        paxArches.push(selectOccupantArchetypeIndex(spec.vehicleClass, 'passenger', archRoles, i * 11 + p + 3))
+        paxArches.push((i * 11 + p + 3) % 3)
       }
       const busRouteIdx = i % Math.max(1, BUS_ROUTES.length)
       const catForMass =
@@ -1085,6 +1029,14 @@ function OsmAiTrafficLayer({
         heading: pose.heading,
         steerAngle: 0,
         wheelRot: 0,
+        wheelRadius: Math.max(
+          0.18,
+          Math.min(
+            0.68,
+            rig.wheels[0]?.geo?.boundingSphere?.radius ??
+              (catForMass === 'bike' ? 0.27 : catForMass === 'auto' ? 0.22 : catForMass === 'bus' ? 0.48 : 0.34),
+          ),
+        ),
         radius: Math.max(1.2, Math.min(3.8, rig.length * 0.38)),
         halfLength: Math.max(0.85, rig.length * 0.48),
         halfWidth: Math.max(0.45, rig.width * 0.48),
@@ -1102,7 +1054,7 @@ function OsmAiTrafficLayer({
         bounceVelR: 0,
         damage: 0,
         spec,
-        driverArch: selectOccupantArchetypeIndex(spec.vehicleClass, 'driver', archRoles, i * 7 + 1),
+        driverArch: (i * 7 + 1) % 3,
         paxArches,
         paxCount,
         seed: i * 97 + 13,
@@ -1121,7 +1073,7 @@ function OsmAiTrafficLayer({
     osmWorld.trafficStats.targetCount = targetCars
     osmWorld.trafficStats.status = list.length > 0 ? 'Active' : 'Error'
     return list
-  }, [enabled, graph, targetCars, archetypes])
+  }, [enabled, graph, targetCars])
 
   // Zero-GC pooled rigid-body physics descriptors for nearby AI cars published into trafficBus
   const aiPhysPoolRef = useRef<VehiclePhysicsBody[]>([])
@@ -1185,6 +1137,7 @@ function OsmAiTrafficLayer({
       // Rebuild shared spatialHash ONCE per frame with zero GC (ONLY nearby AI & parked cars within 95m!)
       trafficBus.spatialHash.clear()
       trafficBus.aiBodies.length = 0
+      trafficBus.nearbyInteractables.length = 0
       const parkedBodies = (osmWorld as unknown as { parkedBodies?: VehiclePhysicsBody[] }).parkedBodies
       if (parkedBodies) {
         for (let pi = 0; pi < parkedBodies.length; pi++) {
@@ -1580,11 +1533,18 @@ function OsmAiTrafficLayer({
           c.steerAngle += (steerTarget - c.steerAngle) * Math.min(1, effDt * 8.0)
         }
         if (Math.abs(c.speed) >= 0.03) {
-          c.wheelRot += c.speed * dt * 2.2
+          c.wheelRot += (c.speed * dt) / Math.max(0.18, c.wheelRadius)
         }
 
+        const isHijacked = trafficBus.hijackedAiIds.has(fbKey)
         const dist = Math.hypot(c.x - px, c.z - pz)
-        const vis = dist <= 520
+        const vis = !isHijacked && dist <= 520
+
+        if (isHijacked) {
+          const grpH = carRefs.current[i]
+          if (grpH) grpH.visible = false
+          continue
+        }
 
         // Publish pooled VehiclePhysicsBody into trafficBus ONLY within 95m (player + nearby physics only!)
         if (dist <= 95) {
@@ -1618,6 +1578,47 @@ function OsmAiTrafficLayer({
           pb.stalled = c.crashTimer > 0.2
           trafficBus.aiBodies.push(pb)
           trafficBus.spatialHash.insert(pb)
+        }
+
+        // Publish nearby interactable AI vehicles (<= 20m) so player can enter/drive ANY AI vehicle!
+        if (dist <= 20) {
+          const slotMeta = fleet[c.rigIndex]
+          if (slotMeta) {
+            const cat = c.isBus
+              ? 'bus'
+              : slotMeta.key.includes('scooter') || slotMeta.key.includes('bike')
+                ? 'bike'
+                : slotMeta.key.includes('auto')
+                  ? 'auto'
+                  : 'car'
+            const isPolice = slotMeta.key.includes('police')
+            const labelMap = slotMeta.key
+              .replace(/_\d+$/, '')
+              .replace(/_/g, ' ')
+              .replace(/\b\w/g, (ch) => ch.toUpperCase())
+            trafficBus.nearbyInteractables.push({
+              id: fbKey,
+              aiIndex: i,
+              slotKey: slotMeta.key,
+              label: labelMap,
+              category: cat,
+              x: c.x,
+              y: c.y,
+              z: c.z,
+              heading: c.heading,
+              speed: c.speed,
+              length: c.halfLength * 2,
+              width: c.halfWidth * 2,
+              height: c.height,
+              glbUrl: slotMeta.glbUrl,
+              officialKind: slotMeta.officialKind,
+              driverArch: c.driverArch,
+              paxArches: c.paxArches,
+              locked: false,
+              isPolice,
+              isBus: c.isBus,
+            })
+          }
         }
 
         const grp = carRefs.current[i]
@@ -1795,33 +1796,37 @@ function OsmAiTrafficLayer({
                 ))}
               </>
             )}
-            {!hideOccupants && (
-              <>
-                <SeatedHuman
-                  seat={c.spec.driverSeat}
-                  archIndex={c.driverArch}
-                  steerAngle={0}
-                  isBike={c.spec.isOpenTwoWheeler}
-                  seed={c.seed}
-                  humanMat={humanMat}
-                />
-                {c.paxArches.map((pa, pi) => {
-                  const seat = c.spec.passengerSeats[pi]
-                  if (!seat) return null
-                  return (
-                    <SeatedHuman
-                      key={seat.id}
-                      seat={seat}
-                      archIndex={pa}
-                      steerAngle={0}
-                      isBike={c.spec.isOpenTwoWheeler}
-                      seed={c.seed + pi * 17}
-                      humanMat={humanMat}
-                    />
-                  )
-                })}
-              </>
-            )}
+            {!hideOccupants && (() => {
+              const isPoliceVeh = c.spec.vehicleClass === 'police' || slot.key.includes('police')
+              const driverDef = getSeatedNpcDef(c.seed, isPoliceVeh)
+              return (
+                <>
+                  <GlbSeatedOccupant
+                    seat={c.spec.driverSeat}
+                    seed={c.seed}
+                    isPolice={isPoliceVeh}
+                    isBike={c.spec.isOpenTwoWheeler}
+                    steerAngle={0}
+                    npcDefOverride={driverDef}
+                  />
+                  {c.paxArches.map((pa, pi) => {
+                    const seat = c.spec.passengerSeats[pi]
+                    if (!seat) return null
+                    return (
+                      <GlbSeatedOccupant
+                        key={seat.id}
+                        seat={seat}
+                        seed={c.seed + pi * 17 + pa}
+                        isPolice={isPoliceVeh}
+                        isBike={c.spec.isOpenTwoWheeler}
+                        steerAngle={0}
+                        excludeNpcId={driverDef.id}
+                      />
+                    )
+                  })}
+                </>
+              )
+            })()}
           </group>
         )
       })}
@@ -2064,6 +2069,13 @@ function OsmPedestriansLayer({
         y: edge.y0 + (edge.y1 - edge.y0) * t + 0.16,
         z: a.z + (b.z - a.z) * t + lz,
         heading: initHeading,
+        hp: 100,
+        alive: true,
+        respawnTimer: 0,
+        lastHitAt: 0,
+        hitFlashTimer: 0,
+        hostileTimer: 0,
+        attackCooldown: 0,
       })
     }
     osmWorld.trafficStats.pedCount = out.length
@@ -2110,8 +2122,27 @@ function OsmPedestriansLayer({
       let pedNearCount = 0
       let stopCount = 0
 
+      const npcTargets: PoliceHitTarget[] = []
+
       for (let i = 0; i < peds.length; i++) {
         const p = peds[i]
+        if (!p.alive) {
+          const pGrpDead = pedRefs.current[i]
+          if (pGrpDead) pGrpDead.visible = false
+          p.respawnTimer -= dt
+          if (p.respawnTimer <= 0) {
+            p.alive = true
+            p.hp = 100
+            p.lastHitAt = 0
+            p.hitFlashTimer = 0
+            p.hostileTimer = 0
+          }
+          continue
+        }
+        if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt)
+        if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt)
+        if (p.hostileTimer > 0) p.hostileTimer = Math.max(0, p.hostileTimer - dt)
+
         const edge = graph.edges[p.edgeId]
         if (!edge) continue
         if (forceReseed || Math.hypot(p.x - px, p.z - pz) > 220) {
@@ -2268,9 +2299,73 @@ function OsmPedestriansLayer({
         pedVisCount++
         if (distPlayer <= 95) pedNearCount++
 
-        // Shoes sit at local y = 0.0; hip drop & bounce are handled inside updateNpcRigPose
+        // Provoked NPC fights back briefly at close range (stops cleanly on death)
+        const npcIdKey = `ped_${p.id}`
+        const npcName = getStableNpcName(npcIdKey)
+        if (p.hostileTimer > 0 && distPlayer < 2.35 && p.attackCooldown <= 0) {
+          p.attackCooldown = 1.25
+          queuePlayerDamage({
+            damage: 8,
+            attackerName: npcName,
+            attackerKind: 'npc',
+            weaponLabel: 'Punch',
+          })
+        }
+
+        // Smooth flinch / knockback visual reaction when hit
+        const flinch = p.hitFlashTimer > 0 ? Math.sin(p.hitFlashTimer * 30) * 0.16 : 0
         pGrp.position.set(p.x, p.y, p.z)
-        pGrp.rotation.y = p.heading
+        pGrp.rotation.y = p.hostileTimer > 0 ? Math.atan2(px - p.x, pz - p.z) : p.heading
+        pGrp.rotation.x = flinch
+
+        if (distPlayer <= 145) {
+          npcTargets.push({
+            id: npcIdKey,
+            kind: 'npc',
+            displayName: npcName,
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            radius: 0.48,
+            height: 1.72 * p.scaleMul,
+            hp: p.hp,
+            maxHp: 100,
+            onHit: (dmg, meta) => {
+              if (!p.alive || p.hp <= 0) return { dealt: 0, hpAfter: 0, killed: false, headshot: false }
+              const applied = Math.max(0, Math.min(p.hp, Math.round(dmg)))
+              p.hp = Math.max(0, p.hp - dmg)
+              p.lastHitAt = Date.now()
+              p.hitFlashTimer = 0.28
+              p.hostileTimer = 14
+              if (p.hp <= 0) {
+                p.alive = false
+                p.respawnTimer = 25
+                p.hostileTimer = 0
+                if (pedRefs.current[i]) pedRefs.current[i]!.visible = false
+                removeHealthBar(npcIdKey)
+                emitElimination(
+                  meta?.attackerName ?? 'Player',
+                  npcName,
+                  meta?.headshot ? 'Headshot' : meta?.isMelee ? 'Knockout' : meta?.weaponLabel ?? '',
+                  `elim:${npcIdKey}:${Math.floor(p.lastHitAt / 1000)}`,
+                )
+                return { dealt: applied, hpAfter: 0, killed: true, headshot: Boolean(meta?.headshot) }
+              }
+              upsertHealthBar({
+                id: npcIdKey,
+                name: npcName,
+                kind: 'npc',
+                hp: p.hp,
+                maxHp: 100,
+                screenX: 0,
+                screenY: 0,
+                dist: distPlayer,
+                lastHitAt: p.lastHitAt,
+              })
+              return { dealt: applied, hpAfter: p.hp, killed: false, headshot: Boolean(meta?.headshot) }
+            },
+          })
+        }
 
         // Distance-based animation LOD (full bones <= 65m, throttled 65..95m, frozen > 95m)
         if (distPlayer > 95) continue
@@ -2287,6 +2382,7 @@ function OsmPedestriansLayer({
         _tmpNpcAnim.talkBlend = p.talkBlend
         updateNpcRigPose(rig, _tmpNpcAnim)
       }
+      trafficBus.npcTargets = npcTargets
       posBuf.length = posWrite
 
       pedDiagTimer.current += dt

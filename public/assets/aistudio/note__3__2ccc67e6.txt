@@ -1,0 +1,254 @@
+# RAPID TAXI WORLD – POLICE, HOSPITAL, AI TRANSPORT AND HUD RESTRUCTURE
+
+Upgrade my existing Rapid Taxi World project. Do not create a new game or rebuild the Bengaluru map. Inspect the current systems first and integrate these improvements into the existing architecture.
+
+Preserve working vehicles, missions, map, minimap, phone, player progress, save data and graphics.
+
+## 1. POLICE SHOULD USE BATONS BEFORE ARREST
+
+Improve police combat behaviour.
+
+Police should not immediately arrest the player when approaching.
+
+Give police a visible baton or lathi (Indian police stick) model.
+
+Police behaviour:
+
+- Police should approach the player when they detect an offence.
+- Before attempting an arrest, officers should visibly use their baton to hit the player.
+- Add proper baton-holding and swinging animations.
+- Add player reaction animations when struck.
+- Each successful baton hit should reduce player health.
+- Show the player's health reduction immediately.
+- Police should attempt arrest only when the player is sufficiently weakened and a valid close-range arrest condition is met.
+- Do not teleport the player into an arrest.
+- Allow the player to escape, fight back or run away.
+- Police should not instantly arrest a player with full health.
+
+## 2. POLICE WEAPONS AND WANTED LEVELS
+
+Use this wanted-level behaviour:
+
+- **0–3 stars:** Police use batons/lathis and physical pursuit. No firearms.
+- **4 stars:** Police firearm units become available. Make the weapons visibly present on the officers and use appropriate aiming and shooting animations.
+- **5 stars:** Maximum police response with coordinated pursuit.
+
+Do not allow police to secretly damage the player with invisible or unanimated attacks.
+
+Whenever police damage the player, the player must be able to see the actual attack animation and its source.
+
+Keep police detection, response delay and pursuit fair. Do not spawn police directly beside the player.
+
+## 3. PLAYER DEATH AND HOSPITAL RESPAWN
+
+When the player health reaches zero:
+
+- Trigger a proper player death animation.
+- Stop player movement and combat input.
+- Display a suitable death message.
+- Respawn the player near an existing hospital in the current Bengaluru map.
+- Use a safe walkable spawn position outside the hospital.
+- Do not spawn inside buildings, walls, vehicles or traffic.
+- Restore the player camera, controls, HUD and health.
+- Apply reasonable consequences using the existing game systems.
+- Ensure the player does not get stuck in a death/respawn loop.
+
+Add a hospital marker to the phone map and navigation if a suitable hospital location already exists.
+
+Preserve existing police station spawn points for arrest-related respawns where appropriate. Hospital respawn is for player death, not ordinary arrest.
+
+## 4. AI-DRIVEN CAB SERVICE FOR PLAYER TRANSPORT BUSINESS
+
+Add an AI-driven cab service connected to the player's taxi business.
+
+The player should be able to hire or assign AI drivers to operate owned taxis.
+
+Features:
+
+- Hire AI drivers with fictional names.
+- Assign an owned taxi to an AI driver.
+- AI drivers should enter the correct vehicle and sit properly.
+- AI drivers should drive passengers between valid pickup and destination locations.
+- Passengers should approach, enter, sit and exit the correct vehicle.
+- AI vehicles must follow roads and traffic rules as much as possible.
+- Prevent vehicles from driving through buildings or becoming stuck.
+- Show driver name, vehicle, trip status and earnings.
+- Allow the player to assign, pause, remove or replace drivers.
+- Add a management interface inside Phone → Business / Cab Service.
+- Track completed trips, earnings and driver status.
+- Do not create duplicate vehicles or duplicate drivers.
+
+AI drivers must use the actual existing taxi GLB models and character models where available.
+
+## 5. PLAYER BIKE TAXI AND TAXI WORK
+
+Improve the player's transport jobs.
+
+**Bike taxi jobs:**
+- Passenger pickup and drop-off using compatible bikes.
+- Passenger must approach the correct bike.
+- Passenger should sit correctly behind the rider if the vehicle supports a passenger seat.
+- Use proper pickup and drop-off markers.
+- Calculate rewards using distance and existing job rules.
+
+**Taxi jobs:**
+- City passenger trips.
+- Premium passenger trips.
+- Long-distance trips.
+- Airport-style trips if the existing map supports the destinations.
+- Multiple passenger capacities based on vehicle configuration.
+
+Only show jobs compatible with the currently selected vehicle.
+
+Keep the existing vehicle eligibility system and job rewards. Avoid duplicate payment calculations.
+
+## 6. CLEAN AND RESTRUCTURE THE HUD
+
+The current HUD contains repeated buttons, duplicated controls and some buttons that cannot be edited.
+
+Clean it up properly.
+
+First inspect every HUD element and identify:
+- Duplicate buttons.
+- Repeated phone or map icons.
+- Old buttons left over from previous systems.
+- Hidden or non-functional buttons.
+- Buttons that appear in multiple places unnecessarily.
+- Buttons that cannot be moved in the control editor.
+
+Remove redundant duplicates without removing required gameplay functions.
+
+Create a clean HUD structure with clear separation between:
+
+**Permanent HUD:**
+- Player health.
+- Minimap.
+- Money.
+- Wanted level.
+- Active mission information.
+- Phone/menu access.
+
+**On-foot controls:**
+- Movement.
+- Sprint.
+- Jump.
+- Crouch.
+- Interact.
+- Aim.
+- Fire.
+- Reload.
+- Weapon switch.
+
+**Vehicle controls:**
+- Steering.
+- Accelerator.
+- Brake/reverse.
+- Handbrake.
+- Horn.
+- Camera.
+- Exit vehicle.
+
+Show only the controls appropriate to the current gameplay state.
+
+Do not display vehicle controls while walking unnecessarily. Do not show combat buttons when they are not relevant.
+
+## 7. MAKE EVERY RELEVANT HUD BUTTON EDITABLE
+
+Connect every actual gameplay button to the existing central HUD layout manager.
+
+- Every visible interactive HUD button must be editable.
+- Remove hardcoded positions that bypass the layout manager.
+- Do not create separate preview-only button positions.
+- Make editor and actual gameplay use the same saved configuration.
+- Support drag, resize, transparency and position editing.
+- Keep the minimap available and functional.
+- Allow the player to reposition the minimap if practical, without hiding essential information.
+- Provide separate on-foot, combat and vehicle layouts.
+- Preserve layout export/import codes.
+- Save and restore settings after restart.
+
+No repeated or hidden duplicate button should remain outside the control editor's configuration.
+
+## 8. KEEP THE MINIMAP
+
+Do not remove the minimap during HUD cleanup.
+
+Preserve:
+- Player position.
+- Direction indicator.
+- Roads.
+- Active mission markers.
+- Pickup and drop-off points.
+- Police station and hospital markers where supported.
+- Navigation route.
+
+Make sure the minimap remains readable on mobile and tablet.
+
+## 9. CLEAN AND RESTRUCTURE MISSIONS
+
+Inspect the current mission and job system.
+
+Organise missions into clear categories inside Phone → Jobs:
+
+- Taxi Jobs.
+- Bike Taxi Jobs.
+- Delivery Jobs.
+- Premium Jobs.
+- Night Jobs.
+- Business / AI Cab Service.
+
+Each mission should have:
+- Clear title.
+- Short description.
+- Required vehicle.
+- Pickup point.
+- Destination.
+- Reward.
+- Time limit if applicable.
+- Risk level if applicable.
+- Accept and decline options.
+
+Remove duplicated mission entries and broken or obsolete mission buttons.
+
+Use existing roads and valid map locations. Do not invent new map locations.
+
+Keep free roam available at all times.
+
+## 10. PERFORMANCE AND RELIABILITY
+
+- Reuse existing NPC, traffic, vehicle and mission systems.
+- Use distance-based AI updates.
+- Avoid duplicate AI drivers and vehicles.
+- Optimise passenger animations and vehicle navigation.
+- Keep mobile performance smooth.
+- Prevent HUD overlap and button duplication.
+- Preserve existing save data and player progress.
+
+## 11. TESTING REQUIREMENTS
+
+Test:
+1. Police approach and visibly hit the player using batons at 0–3 stars.
+2. Police do not use firearms below 4 stars.
+3. Four-star police firearm units visibly carry and use weapons.
+4. Player health decreases only from actual visible attacks.
+5. Arrest occurs only after valid conditions.
+6. Player death leads to a safe hospital respawn.
+7. Arrest and death use the appropriate separate spawn logic.
+8. AI taxi drivers can be hired and assigned.
+9. AI taxis complete passenger trips.
+10. Bike taxi passenger pickup and drop-off work.
+11. Taxi jobs use compatible vehicles.
+12. HUD duplicates are removed.
+13. All actual visible buttons are editable.
+14. Editor changes match the live gameplay HUD.
+15. Minimap remains functional.
+16. Mission categories and navigation work.
+17. Save data and settings persist after restart.
+
+## FINAL REQUIREMENT
+
+Upgrade the existing Rapid Taxi World project only.
+
+You may restructure the HUD and mission interface where necessary, but preserve all existing working gameplay systems. Fix root causes rather than adding duplicate systems.
+
+Test the integrated game and report exact files changed, completed features, test results and remaining limitations. Do not claim success for anything that has not actually been tested.

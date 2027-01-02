@@ -562,6 +562,124 @@ class SoundEngine {
       o.stop(now + i * 0.07 + 0.3)
     })
   }
+
+  /** Distinct procedural gunshot SFX for M416, AKM, and AWM (no external audio files needed). */
+  public playGunshot(weaponId: 'm416' | 'akm' | 'awm') {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+
+    // Sharp supersonic crack via high-passed noise burst
+    const noise = ctx.createBufferSource()
+    noise.buffer = this.getCrashNoiseBuffer(ctx)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(weaponId === 'awm' ? 680 : weaponId === 'akm' ? 980 : 1450, now)
+    bp.Q.value = weaponId === 'awm' ? 0.7 : 1.05
+    const nGain = ctx.createGain()
+    const dur = weaponId === 'awm' ? 0.42 : weaponId === 'akm' ? 0.16 : 0.11
+    nGain.gain.setValueAtTime(0.001, now)
+    nGain.gain.linearRampToValueAtTime(weaponId === 'awm' ? 0.55 : weaponId === 'akm' ? 0.36 : 0.28, now + 0.004)
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur)
+    noise.connect(bp)
+    bp.connect(nGain)
+    nGain.connect(this.masterGain)
+    noise.start(now)
+    noise.stop(now + dur + 0.02)
+
+    // Low muzzle punch thump
+    const thump = ctx.createOscillator()
+    const tGain = ctx.createGain()
+    thump.type = 'sine'
+    const baseHz = weaponId === 'awm' ? 140 : weaponId === 'akm' ? 175 : 210
+    thump.frequency.setValueAtTime(baseHz, now)
+    thump.frequency.exponentialRampToValueAtTime(34, now + (weaponId === 'awm' ? 0.24 : 0.09))
+    tGain.gain.setValueAtTime(0.001, now)
+    tGain.gain.linearRampToValueAtTime(weaponId === 'awm' ? 0.48 : 0.26, now + 0.005)
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + (weaponId === 'awm' ? 0.28 : 0.11))
+    thump.connect(tGain)
+    tGain.connect(this.masterGain)
+    thump.start(now)
+    thump.stop(now + (weaponId === 'awm' ? 0.3 : 0.12))
+  }
+
+  public playReload() {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+    ;[0, 0.22].forEach((offset, idx) => {
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'square'
+      o.frequency.setValueAtTime(idx === 0 ? 320 : 540, now + offset)
+      o.frequency.exponentialRampToValueAtTime(idx === 0 ? 180 : 390, now + offset + 0.05)
+      g.gain.setValueAtTime(0.001, now + offset)
+      g.gain.linearRampToValueAtTime(0.06, now + offset + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065)
+      o.connect(g)
+      g.connect(this.masterGain!)
+      o.start(now + offset)
+      o.stop(now + offset + 0.07)
+    })
+  }
+
+  public playEmptyClick() {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = 'triangle'
+    o.frequency.setValueAtTime(980, now)
+    o.frequency.exponentialRampToValueAtTime(420, now + 0.025)
+    g.gain.setValueAtTime(0.05, now)
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03)
+    o.connect(g)
+    g.connect(this.masterGain)
+    o.start(now)
+    o.stop(now + 0.035)
+  }
+
+  public playHitMarker() {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(1650, now)
+    o.frequency.exponentialRampToValueAtTime(1180, now + 0.045)
+    g.gain.setValueAtTime(0.09, now)
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.055)
+    o.connect(g)
+    g.connect(this.masterGain)
+    o.start(now)
+    o.stop(now + 0.06)
+  }
+
+  public playPoliceAlertChirp() {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain || this.muted) return
+    const now = ctx.currentTime
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = 'sawtooth'
+    o.frequency.setValueAtTime(640, now)
+    o.frequency.linearRampToValueAtTime(920, now + 0.14)
+    o.frequency.linearRampToValueAtTime(640, now + 0.28)
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 1800
+    g.gain.setValueAtTime(0.001, now)
+    g.gain.linearRampToValueAtTime(0.045, now + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3)
+    o.connect(lp)
+    lp.connect(g)
+    g.connect(this.masterGain)
+    o.start(now)
+    o.stop(now + 0.32)
+  }
 }
 
 export const soundEngine = new SoundEngine()
+

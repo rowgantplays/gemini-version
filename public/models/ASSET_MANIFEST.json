@@ -1,0 +1,996 @@
+{
+  "generatedAt": "2027-01-02T09:04:09.839Z",
+  "sourceRepository": "https://github.com/rowgantplays/GRAND-INDIAN-Rp-simulator-",
+  "branch": "main",
+  "licenseStatus": "UNSPECIFIED — repository has no LICENSE file or README; verify redistribution rights before public/commercial release",
+  "assets": [
+    {
+      "filename": "female-office-worker.glb",
+      "localPath": "/models/npcs/female-office-worker.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/female-office-worker.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 927048,
+      "mb": 0.88,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6312,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.316,
+        -0.953,
+        -0.176
+      ],
+      "rawMax": [
+        0.32,
+        0.953,
+        0.18
+      ],
+      "rawDim": [
+        0.637,
+        1.906,
+        0.356
+      ],
+      "frontAxleNormZ": 0.21,
+      "rearAxleNormZ": -0.168,
+      "lowHalfWidthNorm": 0.257,
+      "avgHFront": 1.294,
+      "avgHRear": 0.973,
+      "frontHighPct": 46.9,
+      "rearHighPct": 13.6
+    },
+    {
+      "filename": "indian-female-police-officer.glb",
+      "localPath": "/models/npcs/indian-female-police-officer.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/indian-female-police-officer.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1524784,
+      "mb": 1.45,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19290,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.281,
+        -0.951,
+        -0.164
+      ],
+      "rawMax": [
+        0.282,
+        0.949,
+        0.162
+      ],
+      "rawDim": [
+        0.563,
+        1.9,
+        0.326
+      ],
+      "frontAxleNormZ": 0.254,
+      "rearAxleNormZ": -0.261,
+      "lowHalfWidthNorm": 0.352,
+      "avgHFront": 1.095,
+      "avgHRear": 0.915,
+      "frontHighPct": 35.3,
+      "rearHighPct": 19.7
+    },
+    {
+      "filename": "indian-police-officer.glb",
+      "localPath": "/models/npcs/indian-police-officer.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/indian-police-officer.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1480488,
+      "mb": 1.41,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19214,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.338,
+        -0.947,
+        -0.193
+      ],
+      "rawMax": [
+        0.338,
+        0.952,
+        0.189
+      ],
+      "rawDim": [
+        0.675,
+        1.9,
+        0.382
+      ],
+      "frontAxleNormZ": 0.235,
+      "rearAxleNormZ": -0.193,
+      "lowHalfWidthNorm": 0.366,
+      "avgHFront": 1.119,
+      "avgHRear": 1.003,
+      "frontHighPct": 30.6,
+      "rearHighPct": 20.9
+    },
+    {
+      "filename": "indian-security-guard.glb",
+      "localPath": "/models/npcs/indian-security-guard.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/indian-security-guard.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 811352,
+      "mb": 0.77,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6182,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.363,
+        -0.953,
+        -0.182
+      ],
+      "rawMax": [
+        0.364,
+        0.948,
+        0.185
+      ],
+      "rawDim": [
+        0.727,
+        1.901,
+        0.367
+      ],
+      "frontAxleNormZ": 0.286,
+      "rearAxleNormZ": -0.251,
+      "lowHalfWidthNorm": 0.354,
+      "avgHFront": 1.076,
+      "avgHRear": 1.021,
+      "frontHighPct": 36.3,
+      "rearHighPct": 26.1
+    },
+    {
+      "filename": "office-worker-character.glb",
+      "localPath": "/models/npcs/office-worker-character.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/office-worker-character.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 955968,
+      "mb": 0.91,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6010,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.377,
+        -0.956,
+        -0.253
+      ],
+      "rawMax": [
+        0.378,
+        0.953,
+        0.251
+      ],
+      "rawDim": [
+        0.755,
+        1.908,
+        0.504
+      ],
+      "frontAxleNormZ": 0.171,
+      "rearAxleNormZ": -0.184,
+      "lowHalfWidthNorm": 0.34,
+      "avgHFront": 1.098,
+      "avgHRear": 1.064,
+      "frontHighPct": 3.2,
+      "rearHighPct": 28.5
+    },
+    {
+      "filename": "traveler-with-suitcase.glb",
+      "localPath": "/models/npcs/traveler-with-suitcase.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/traveler-with-suitcase.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1387088,
+      "mb": 1.32,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6344,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.416,
+        -0.957,
+        -0.478
+      ],
+      "rawMax": [
+        0.418,
+        0.95,
+        0.47
+      ],
+      "rawDim": [
+        0.834,
+        1.907,
+        0.948
+      ],
+      "frontAxleNormZ": 0.357,
+      "rearAxleNormZ": -0.357,
+      "lowHalfWidthNorm": 0.48,
+      "avgHFront": 1.073,
+      "avgHRear": 0.293,
+      "frontHighPct": 20.9,
+      "rearHighPct": 1
+    },
+    {
+      "filename": "walking-pedestrian-man.glb",
+      "localPath": "/models/npcs/walking-pedestrian-man.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/walking-pedestrian-man.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1029296,
+      "mb": 0.98,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6144,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.356,
+        -0.951,
+        -0.428
+      ],
+      "rawMax": [
+        0.36,
+        0.951,
+        0.428
+      ],
+      "rawDim": [
+        0.716,
+        1.902,
+        0.856
+      ],
+      "frontAxleNormZ": 0.269,
+      "rearAxleNormZ": -0.318,
+      "lowHalfWidthNorm": 0.243,
+      "avgHFront": 1.078,
+      "avgHRear": 0.568,
+      "frontHighPct": 21.6,
+      "rearHighPct": 0.8
+    },
+    {
+      "filename": "walking-pedestrian-woman.glb",
+      "localPath": "/models/npcs/walking-pedestrian-woman.glb",
+      "category": "npc",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/walking-pedestrian-woman.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1046400,
+      "mb": 1,
+      "version": 2,
+      "meshes": 1,
+      "tris": 6040,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.41,
+        -0.947,
+        -0.297
+      ],
+      "rawMax": [
+        0.413,
+        0.95,
+        0.292
+      ],
+      "rawDim": [
+        0.823,
+        1.897,
+        0.589
+      ],
+      "frontAxleNormZ": 0.263,
+      "rearAxleNormZ": -0.236,
+      "lowHalfWidthNorm": 0.14,
+      "avgHFront": 1.047,
+      "avgHRear": 0.568,
+      "frontHighPct": 23,
+      "rearHighPct": 3.2
+    },
+    {
+      "filename": "1990s-luxury-sedan.glb",
+      "localPath": "/models/vehicles/1990s-luxury-sedan.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/1990s-luxury-sedan.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1912248,
+      "mb": 1.82,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19772,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.399,
+        -0.267,
+        -0.949
+      ],
+      "rawMax": [
+        0.401,
+        0.261,
+        0.951
+      ],
+      "rawDim": [
+        0.8,
+        0.528,
+        1.9
+      ],
+      "frontAxleNormZ": 0.307,
+      "rearAxleNormZ": -0.269,
+      "lowHalfWidthNorm": 0.436,
+      "avgHFront": 0.206,
+      "avgHRear": 0.223,
+      "frontHighPct": 4.5,
+      "rearHighPct": 14.3
+    },
+    {
+      "filename": "beige-sedan-car.glb",
+      "localPath": "/models/vehicles/beige-sedan-car.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/beige-sedan-car.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1877840,
+      "mb": 1.79,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19594,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.425,
+        -0.302,
+        -0.954
+      ],
+      "rawMax": [
+        0.421,
+        0.302,
+        0.955
+      ],
+      "rawDim": [
+        0.846,
+        0.604,
+        1.909
+      ],
+      "frontAxleNormZ": 0.304,
+      "rearAxleNormZ": -0.281,
+      "lowHalfWidthNorm": 0.448,
+      "avgHFront": 0.231,
+      "avgHRear": 0.24,
+      "frontHighPct": 5.6,
+      "rearHighPct": 15.8
+    },
+    {
+      "filename": "blue-sport-bike-motorcycle.glb",
+      "localPath": "/models/vehicles/blue-sport-bike-motorcycle.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/blue-sport-bike-motorcycle.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2427304,
+      "mb": 2.31,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19064,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.403,
+        -0.646,
+        -0.95
+      ],
+      "rawMax": [
+        0.411,
+        0.644,
+        0.949
+      ],
+      "rawDim": [
+        0.815,
+        1.29,
+        1.899
+      ],
+      "frontAxleNormZ": 0.344,
+      "rearAxleNormZ": -0.326,
+      "lowHalfWidthNorm": 0.129,
+      "avgHFront": 0.612,
+      "avgHRear": 0.467,
+      "frontHighPct": 26.3,
+      "rearHighPct": 7
+    },
+    {
+      "filename": "cargo-lorry.glb",
+      "localPath": "/models/vehicles/cargo-lorry.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/cargo-lorry.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2140124,
+      "mb": 2.04,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19032,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.443,
+        -0.486,
+        -0.955
+      ],
+      "rawMax": [
+        0.44,
+        0.503,
+        0.965
+      ],
+      "rawDim": [
+        0.883,
+        0.989,
+        1.92
+      ],
+      "frontAxleNormZ": 0.296,
+      "rearAxleNormZ": -0.248,
+      "lowHalfWidthNorm": 0.445,
+      "avgHFront": 0.465,
+      "avgHRear": 0.336,
+      "frontHighPct": 19.8,
+      "rearHighPct": 0
+    },
+    {
+      "filename": "cargo-motor-tricycle.glb",
+      "localPath": "/models/vehicles/cargo-motor-tricycle.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/cargo-motor-tricycle.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2795192,
+      "mb": 2.67,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19994,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.471,
+        -0.506,
+        -0.942
+      ],
+      "rawMax": [
+        0.468,
+        0.517,
+        0.949
+      ],
+      "rawDim": [
+        0.939,
+        1.022,
+        1.891
+      ],
+      "frontAxleNormZ": 0.375,
+      "rearAxleNormZ": -0.356,
+      "lowHalfWidthNorm": 0.449,
+      "avgHFront": 0.537,
+      "avgHRear": 0.467,
+      "frontHighPct": 28.9,
+      "rearHighPct": 12.4
+    },
+    {
+      "filename": "delivery-motorcycle-with-box.glb",
+      "localPath": "/models/vehicles/delivery-motorcycle-with-box.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/delivery-motorcycle-with-box.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1969776,
+      "mb": 1.88,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19314,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.474,
+        -0.773,
+        -0.957
+      ],
+      "rawMax": [
+        0.476,
+        0.758,
+        0.952
+      ],
+      "rawDim": [
+        0.95,
+        1.531,
+        1.909
+      ],
+      "frontAxleNormZ": 0.349,
+      "rearAxleNormZ": -0.141,
+      "lowHalfWidthNorm": 0.209,
+      "avgHFront": 0.735,
+      "avgHRear": 0.654,
+      "frontHighPct": 18.5,
+      "rearHighPct": 11.1
+    },
+    {
+      "filename": "farm-pickup-truck.glb",
+      "localPath": "/models/vehicles/farm-pickup-truck.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/farm-pickup-truck.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2445168,
+      "mb": 2.33,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19558,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.416,
+        -0.465,
+        -0.946
+      ],
+      "rawMax": [
+        0.417,
+        0.469,
+        0.95
+      ],
+      "rawDim": [
+        0.833,
+        0.933,
+        1.896
+      ],
+      "frontAxleNormZ": 0.319,
+      "rearAxleNormZ": -0.286,
+      "lowHalfWidthNorm": 0.468,
+      "avgHFront": 0.369,
+      "avgHRear": 0.477,
+      "frontHighPct": 6.7,
+      "rearHighPct": 20.3
+    },
+    {
+      "filename": "food-truck.glb",
+      "localPath": "/models/vehicles/food-truck.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/food-truck.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1955236,
+      "mb": 1.86,
+      "version": 2,
+      "meshes": 1,
+      "tris": 18592,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.523,
+        -0.59,
+        -0.955
+      ],
+      "rawMax": [
+        0.518,
+        0.59,
+        0.951
+      ],
+      "rawDim": [
+        1.041,
+        1.179,
+        1.905
+      ],
+      "frontAxleNormZ": 0.325,
+      "rearAxleNormZ": -0.251,
+      "lowHalfWidthNorm": 0.354,
+      "avgHFront": 0.419,
+      "avgHRear": 0.509,
+      "frontHighPct": 12.2,
+      "rearHighPct": 28
+    },
+    {
+      "filename": "gold-suv.glb",
+      "localPath": "/models/vehicles/gold-suv.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/gold-suv.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2161464,
+      "mb": 2.06,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19238,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.431,
+        -0.392,
+        -0.949
+      ],
+      "rawMax": [
+        0.431,
+        0.397,
+        0.949
+      ],
+      "rawDim": [
+        0.862,
+        0.789,
+        1.898
+      ],
+      "frontAxleNormZ": 0.303,
+      "rearAxleNormZ": -0.284,
+      "lowHalfWidthNorm": 0.445,
+      "avgHFront": 0.292,
+      "avgHRear": 0.312,
+      "frontHighPct": 4.5,
+      "rearHighPct": 15.7
+    },
+    {
+      "filename": "indian-decorated-truck.glb",
+      "localPath": "/models/vehicles/indian-decorated-truck.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/indian-decorated-truck.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2734176,
+      "mb": 2.61,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19076,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.577,
+        -0.828,
+        -0.951
+      ],
+      "rawMax": [
+        0.577,
+        0.831,
+        0.959
+      ],
+      "rawDim": [
+        1.154,
+        1.66,
+        1.91
+      ],
+      "frontAxleNormZ": 0.278,
+      "rearAxleNormZ": -0.297,
+      "lowHalfWidthNorm": 0.425,
+      "avgHFront": 0.861,
+      "avgHRear": 0.776,
+      "frontHighPct": 32.3,
+      "rearHighPct": 22.1
+    },
+    {
+      "filename": "indian-police-car.glb",
+      "localPath": "/models/vehicles/indian-police-car.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/indian-police-car.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1910148,
+      "mb": 1.82,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19846,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.484,
+        -0.449,
+        -0.947
+      ],
+      "rawMax": [
+        0.484,
+        0.437,
+        0.948
+      ],
+      "rawDim": [
+        0.968,
+        0.885,
+        1.895
+      ],
+      "frontAxleNormZ": 0.297,
+      "rearAxleNormZ": -0.308,
+      "lowHalfWidthNorm": 0.419,
+      "avgHFront": 0.322,
+      "avgHRear": 0.358,
+      "frontHighPct": 0.4,
+      "rearHighPct": 18.6
+    },
+    {
+      "filename": "modern-commuter-scooter.glb",
+      "localPath": "/models/vehicles/modern-commuter-scooter.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/modern-commuter-scooter.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1873920,
+      "mb": 1.79,
+      "version": 2,
+      "meshes": 1,
+      "tris": 18280,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.441,
+        -0.717,
+        -0.947
+      ],
+      "rawMax": [
+        0.446,
+        0.719,
+        0.956
+      ],
+      "rawDim": [
+        0.887,
+        1.436,
+        1.903
+      ],
+      "frontAxleNormZ": 0.37,
+      "rearAxleNormZ": -0.326,
+      "lowHalfWidthNorm": 0.064,
+      "avgHFront": 0.646,
+      "avgHRear": 0.575,
+      "frontHighPct": 29.4,
+      "rearHighPct": 0
+    },
+    {
+      "filename": "off-road-4x4-vehicle.glb",
+      "localPath": "/models/vehicles/off-road-4x4-vehicle.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/off-road-4x4-vehicle.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2132212,
+      "mb": 2.03,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19482,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.466,
+        -0.479,
+        -0.953
+      ],
+      "rawMax": [
+        0.468,
+        0.484,
+        0.934
+      ],
+      "rawDim": [
+        0.934,
+        0.963,
+        1.887
+      ],
+      "frontAxleNormZ": 0.322,
+      "rearAxleNormZ": -0.271,
+      "lowHalfWidthNorm": 0.496,
+      "avgHFront": 0.35,
+      "avgHRear": 0.414,
+      "frontHighPct": 5.1,
+      "rearHighPct": 13.3
+    },
+    {
+      "filename": "police-motorcycle.glb",
+      "localPath": "/models/vehicles/police-motorcycle.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/police-motorcycle.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2284652,
+      "mb": 2.18,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19644,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.459,
+        -0.717,
+        -0.947
+      ],
+      "rawMax": [
+        0.456,
+        0.711,
+        0.952
+      ],
+      "rawDim": [
+        0.914,
+        1.428,
+        1.898
+      ],
+      "frontAxleNormZ": 0.341,
+      "rearAxleNormZ": -0.323,
+      "lowHalfWidthNorm": 0.082,
+      "avgHFront": 0.637,
+      "avgHRear": 0.538,
+      "frontHighPct": 19.2,
+      "rearHighPct": 2.7
+    },
+    {
+      "filename": "red-commuter-motorcycle.glb",
+      "localPath": "/models/vehicles/red-commuter-motorcycle.glb",
+      "category": "vehicle",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/red-commuter-motorcycle.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2672504,
+      "mb": 2.55,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19562,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.477,
+        -0.644,
+        -0.953
+      ],
+      "rawMax": [
+        0.478,
+        0.645,
+        0.949
+      ],
+      "rawDim": [
+        0.955,
+        1.289,
+        1.902
+      ],
+      "frontAxleNormZ": 0.335,
+      "rearAxleNormZ": -0.334,
+      "lowHalfWidthNorm": 0.048,
+      "avgHFront": 0.728,
+      "avgHRear": 0.517,
+      "frontHighPct": 39.1,
+      "rearHighPct": 1.9
+    },
+    {
+      "filename": "convenience-store-interior.glb",
+      "localPath": "/models/interiors/convenience-store-interior.glb",
+      "category": "interior",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/convenience-store-interior.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2137164,
+      "mb": 2.04,
+      "version": 2,
+      "meshes": 1,
+      "tris": 19782,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.934,
+        -0.403,
+        -0.82
+      ],
+      "rawMax": [
+        0.935,
+        0.419,
+        0.819
+      ],
+      "rawDim": [
+        1.869,
+        0.822,
+        1.639
+      ],
+      "frontAxleNormZ": 0.293,
+      "rearAxleNormZ": -0.237,
+      "lowHalfWidthNorm": 0.5,
+      "avgHFront": 0.264,
+      "avgHRear": 0.377,
+      "frontHighPct": 9.5,
+      "rearHighPct": 16.7
+    },
+    {
+      "filename": "fast-food-restaurant-interior.glb",
+      "localPath": "/models/interiors/fast-food-restaurant-interior.glb",
+      "category": "interior",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/fast-food-restaurant-interior.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 1620996,
+      "mb": 1.55,
+      "version": 2,
+      "meshes": 1,
+      "tris": 18832,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.956,
+        -0.521,
+        -0.83
+      ],
+      "rawMax": [
+        0.943,
+        0.523,
+        0.817
+      ],
+      "rawDim": [
+        1.9,
+        1.044,
+        1.647
+      ],
+      "frontAxleNormZ": 0.268,
+      "rearAxleNormZ": -0.282,
+      "lowHalfWidthNorm": 0.5,
+      "avgHFront": 0.227,
+      "avgHRear": 0.453,
+      "frontHighPct": 4.7,
+      "rearHighPct": 23.4
+    },
+    {
+      "filename": "restaurant-interior.glb",
+      "localPath": "/models/interiors/restaurant-interior.glb",
+      "category": "interior",
+      "format": "glb",
+      "sourceUrl": "https://raw.githubusercontent.com/rowgantplays/GRAND-INDIAN-Rp-simulator-/main/restaurant-interior.glb",
+      "license": "UNSPECIFIED (rowgantplays/GRAND-INDIAN-Rp-simulator-)",
+      "bytes": 2513696,
+      "mb": 2.4,
+      "version": 2,
+      "meshes": 1,
+      "tris": 18938,
+      "skins": 0,
+      "animations": [],
+      "images": 3,
+      "rawMin": [
+        -0.896,
+        -0.541,
+        -0.943
+      ],
+      "rawMax": [
+        0.895,
+        0.546,
+        0.946
+      ],
+      "rawDim": [
+        1.791,
+        1.087,
+        1.889
+      ],
+      "frontAxleNormZ": 0.22,
+      "rearAxleNormZ": -0.196,
+      "lowHalfWidthNorm": 0.497,
+      "avgHFront": 0.295,
+      "avgHRear": 0.417,
+      "frontHighPct": 8.6,
+      "rearHighPct": 20.4
+    }
+  ]
+}

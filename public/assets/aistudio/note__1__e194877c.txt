@@ -1,0 +1,333 @@
+# RAPID TAXI WORLD – COMPLETE GAME UPGRADE
+
+## MAIN INSTRUCTION
+
+Upgrade my existing Rapid Taxi World project. Do NOT create a new game, rebuild the city or remove existing working features.
+
+First inspect the complete existing code, game architecture, map, vehicles, phone, NPCs, player controls, weapons, police AI, missions, save system and time system. Understand how everything connects before making changes.
+
+Preserve the existing Bengaluru world, roads, buildings, vehicles, missions, graphics, player progress and save data. Reuse existing systems wherever possible. Fix existing systems instead of creating duplicate ones.
+
+## 1. MOBILE PHONE AS THE MAIN GAME MENU
+
+Make the in-game mobile phone the central menu for all game features and settings.
+
+Move the existing **Spawn Vehicle Near You** option into Phone → Garage.
+
+Organise the phone into these sections:
+
+- **Garage:** Owned vehicles, vehicle selection, spawn vehicle near player, store/return vehicle.
+- **Jobs:** Available jobs, active missions, rewards and job history.
+- **Map:** Navigation, police stations, safe spawn points and destinations.
+- **Character:** Character information and customisation.
+- **Settings:** Graphics, audio, camera, sensitivity, gyro and controls.
+- **Controls Editor:** Customise character and vehicle buttons.
+- **Messages:** NPC contacts, calls and messages if already supported.
+- **Save & Help:** Existing save and help functions.
+
+Keep all existing phone apps and features. Add a clear phone icon to the HUD. Make the interface responsive for Android phones and tablets.
+
+When the phone is open, prevent accidental movement, driving or shooting.
+
+## 2. CUSTOM MOBILE CONTROL EDITOR
+
+Add Edit Controls inside Phone → Settings.
+
+**Character controls:**
+- Movement joystick
+- Sprint
+- Jump
+- Crouch
+- Interact
+- Aim
+- Fire
+- Reload
+- Weapon switch
+
+Allow players to drag, reposition, resize and adjust transparency of every button.
+
+**Vehicle controls:**
+- Steering joystick or left/right buttons
+- Accelerator
+- Brake and reverse
+- Handbrake
+- Horn
+- Camera change
+- Vehicle exit
+
+Allow separate layouts for character and vehicle controls.
+
+Add Save Layout and Reset to Default. Persist settings after restarting the game.
+
+Ensure mobile multitouch works properly. The player must be able to steer and accelerate simultaneously.
+
+## 3. UNIQUE FICTIONAL NPC NAMES
+
+Give every NPC a unique fictional Indian-style name.
+
+Examples:
+- Raju
+- Kiran
+- Arjun
+- Manju
+- Vikram
+- Suresh
+- Kavya
+- Ananya
+
+Use a large varied name pool. Each active NPC should have a stable name while present in the world.
+
+Show names when the player approaches, targets or interacts with an NPC. Avoid displaying hundreds of labels simultaneously.
+
+## 4. KILL FEED
+
+Add a compact GTA-style kill and event feed.
+
+Display:
+- Who eliminated whom.
+- Player eliminations.
+- NPC eliminations.
+- Arrests and escapes where relevant.
+
+Use actual game events and existing damage logic. Never generate fake kill messages.
+
+Allow the player to enable or disable the feed in Phone → Settings. Keep it small and mobile-friendly.
+
+## 5. SMOOTH CHARACTER MOVEMENT AND AIMING
+
+Improve character movement and animation quality.
+
+Fix:
+- Sliding and jitter.
+- Sudden direction changes.
+- Incorrect camera-relative movement.
+- Animation snapping.
+- Unnatural turning.
+- Floating or sinking.
+- Character collision problems.
+
+Blend idle, walking, running, sprinting, jumping, landing, crouching and aiming animations smoothly.
+
+**Opening aim behaviour:**
+
+When the player presses AIM:
+- Smoothly transition into the aiming stance.
+- Move the camera into a proper over-the-shoulder position.
+- Align the character's upper body, arms and weapon.
+- Keep the camera, crosshair, barrel and bullet direction aligned.
+- Avoid sudden camera jumps or character rotation.
+- Allow smooth movement while aiming.
+
+When AIM is released, smoothly return to normal third-person movement.
+
+## 6. WEAPON MODELS AND CLEAR SIGHTS
+
+For this development stage, create simple but properly shaped original 3D weapon models yourself using procedural geometry if necessary.
+
+Do not use cubes as final-looking weapons. Make the models recognisable, correctly scaled and attached to the character's hands.
+
+Keep weapon models modular so they can later be replaced with GLB models without rewriting weapon logic.
+
+Add proper aiming views:
+
+**Rifles:**
+- Clear iron sight view.
+- Red-dot sight view for weapons configured with red-dot optics.
+- Proper sight alignment with the barrel.
+- Stable reticle and accurate shooting direction.
+
+**Sniper rifle:**
+- Proper 4x scope view.
+- Circular or clean sniper scope interface.
+- Smooth camera zoom.
+- Clear centre reticle.
+- Accurate bullet alignment with the centre of the scope.
+
+Give normal camera, iron sight/red dot and sniper scope separate sensitivity settings.
+
+Do not display optics that are not configured for a particular weapon.
+
+## 7. FAIR POLICE RESPONSE AND ARREST SYSTEM
+
+Improve the existing police AI and wanted system.
+
+Police must NOT arrive too quickly or arrest the player unfairly.
+
+Requirements:
+- Police should detect offences through realistic line of sight, witnesses or valid reports.
+- Add reasonable detection and response delays.
+- Do not spawn police directly beside the player.
+- Low wanted levels should begin with investigation or approach.
+- Give the player time to escape, hide or break line of sight.
+- Police should not instantly catch the player from a distance.
+- Arrest must require a believable close-range interaction.
+- Do not arrest the player merely because a police officer is nearby.
+- Higher wanted levels can increase police numbers and pursuit intensity.
+- Wanted status should decrease after the player successfully escapes and remains hidden for a reasonable period.
+
+Keep police challenging, but fair.
+
+## 8. TWO POLICE STATION SAFE SPAWN POINTS
+
+Inspect the existing Bengaluru map.
+
+Identify two genuine police station locations already present in the game world.
+
+Add:
+- Police Station 1.
+- Police Station 2.
+
+Add both to Phone → Map with accurate map positions and navigation.
+
+Make both valid safe spawn points.
+
+After arrest or an existing respawn event:
+- Spawn the player safely at an appropriate police station.
+- Ensure the character does not spawn inside buildings, walls, vehicles or roads.
+- Restore camera, health, controls, HUD and movement correctly.
+- If one location is unavailable, use the other.
+- Preserve the existing free-roam safe spawn as a fallback.
+
+Do not invent police station buildings or rebuild the map.
+
+## 9. DAY AND NIGHT CYCLE SYNCHRONISED WITH IST
+
+Implement a proper continuous day-night cycle.
+
+Use Indian Standard Time (IST, UTC+05:30) as the real-world time reference.
+
+Synchronise:
+- In-game clock.
+- Sun and moon position.
+- Sky and ambient lighting.
+- Building lights.
+- Street lights.
+- Vehicle headlights and tail lights.
+- Night-time atmosphere.
+
+Make lighting transitions smooth.
+
+Handle midnight and date changes correctly. Ensure the time does not drift after reloading.
+
+If the game already has a time system, integrate with it instead of creating a conflicting clock.
+
+Clearly distinguish real IST time from any accelerated game-time option.
+
+## 10. LATE-NIGHT PREMIUM DELIVERY JOBS
+
+Only after the day-night cycle is working, introduce late-night jobs.
+
+Create a fictional premium delivery product called **Premium Flour**.
+
+Add late-night delivery missions using compatible existing:
+- Taxi cars.
+- Scooters.
+- Other suitable vehicles already supported.
+
+Each job should have:
+- Pickup location.
+- Delivery destination.
+- Navigation.
+- Time limit.
+- Cargo status.
+- Reward.
+- Job completion confirmation.
+
+Use existing locations and roads.
+
+## 11. HIGH-RISK NIGHT JOBS AND POLICE CHASES
+
+Add challenging late-night jobs such as:
+
+- Premium passenger pickups.
+- Urgent taxi trips.
+- Late-night parcel delivery.
+- Time-sensitive commercial deliveries.
+- Remote-area pickups.
+- Premium Flour delivery.
+
+Some missions can trigger police chases through specific mission events.
+
+Police chases must use the fair police detection and pursuit system described above.
+
+High-risk jobs should have:
+- Clear risk indicators.
+- Vehicle requirements.
+- Pickup and drop-off details.
+- Time limits.
+- Rewards.
+- Optional acceptance or rejection.
+
+Not every night job should automatically involve criminal activity or police pursuit.
+
+Use existing Bengaluru roads and locations. Do not invent map areas.
+
+Connect jobs to the existing vehicle eligibility and reward systems. Avoid applying any existing reward multiplier twice.
+
+## 12. MOBILE PERFORMANCE AND PRESERVATION
+
+Optimise the game for Android phones, tablets and desktop browsers.
+
+- Reuse existing rendering and game loops.
+- Avoid unnecessary per-frame calculations.
+- Use NPC pooling and distance-based updates.
+- Optimise labels, kill feed and UI updates.
+- Keep touch buttons responsive.
+- Preserve existing graphics quality options.
+- Avoid unnecessary model reloading.
+- Keep weapon model replacement with future GLB assets straightforward.
+
+Do not remove existing vehicles, missions, maps, phone features, player data or save systems.
+
+## 13. IMPLEMENTATION ORDER
+
+Implement in this order:
+
+1. Inspect existing project architecture.
+2. Make the mobile phone the main menu.
+3. Move vehicle spawning into the phone.
+4. Add character and vehicle control editors.
+5. Add fictional NPC names.
+6. Add kill feed.
+7. Improve character movement and aiming.
+8. Create temporary procedural weapon models.
+9. Add iron sight, red-dot and 4x sniper scope.
+10. Fix police detection and arrest timing.
+11. Add two police station safe spawn points.
+12. Implement IST day-night cycle.
+13. Add late-night Premium Flour delivery.
+14. Add premium night jobs and high-risk police chase missions.
+15. Optimise and test everything.
+
+## 14. FINAL TESTING
+
+Test the following before claiming completion:
+
+- Phone opens and closes correctly.
+- All existing phone features remain accessible.
+- Vehicle spawning works from the phone.
+- Character controls can be edited and saved.
+- Vehicle controls can be edited and saved.
+- Multitouch steering and acceleration work.
+- NPC names remain stable.
+- Kill feed displays only genuine events.
+- Character movement and aiming are smooth.
+- Iron sights, red dot and 4x scope work correctly.
+- Bullets travel in the direction of the reticle.
+- Police do not arrest too quickly.
+- Police do not spawn unfairly beside the player.
+- Both police station safe spawns work.
+- IST clock and day-night lighting work.
+- Late-night jobs appear at the correct time.
+- Premium Flour deliveries can be completed.
+- High-risk jobs and police chases work.
+- Save data persists after restart.
+- No major browser console errors.
+
+## FINAL REQUIREMENT
+
+This is an upgrade to my existing Rapid Taxi World game, NOT a new project.
+
+Implement carefully in stages. Preserve everything that already works. Do not use fake placeholders for completed features. Do not claim that a feature works unless you have tested it.
+
+At the end, report the exact files changed, features implemented, tests performed, remaining issues and whether testing was done on a real mobile device or only through browser emulation.

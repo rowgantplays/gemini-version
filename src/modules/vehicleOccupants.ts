@@ -139,16 +139,293 @@ function safeSeatedScale(desired: number, seatY: number, roofInnerY: number, isO
   return Math.max(0.56, Math.min(desired, maxAllowed))
 }
 
+function makeWindowDisabled(interiorFloorY = 0.4, roofInnerY = 3.0): CabinWindowSpec {
+  return {
+    enabled: false,
+    minY: 0,
+    maxY: 0,
+    sideMinZ: 0,
+    sideMaxZ: 0,
+    frontZ: 99,
+    rearZ: -99,
+    maxGlassLuma: 0,
+    sideMinAbsX: 99,
+    openSides: false,
+    interiorFloorY,
+    roofInnerY,
+  }
+}
+
+/**
+ * Per-vehicle calibrated seat, steering & cabin profiles keyed by exact catalog ID.
+ * Coordinates are verified against each GLB's scaled real-world dimensions (+Z forward,
+ * +X left / curb, -X right / India RHD driver, Y=0 ground plane).
+ */
+function getPerModelOccupantSpec(
+  vehicleId: string,
+  length: number,
+  width: number,
+  height: number,
+): VehicleOccupantSpec | null {
+  switch (vehicleId) {
+    case 'ext-delivery-bike':
+      return {
+        vehicleClass: 'motorcycle',
+        isOpenTwoWheeler: true,
+        showSteeringControl: false,
+        steering: { x: 0, y: 1.06, z: 0.42, radius: 0.28, tiltX: -0.22, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY: 0.80, z: -0.06, scale: 0.90, doorSide: 1, legSpread: 0.22, torsoLean: 0.18 },
+        // Rear cargo box occupies z < -0.32 — strictly NO pillion passenger!
+        passengerSeats: [],
+        maxAiPassengers: 0,
+        windowSpec: makeWindowDisabled(0.36, 3.0),
+      }
+    case 'ext-police-bike':
+      return {
+        vehicleClass: 'motorcycle',
+        isOpenTwoWheeler: true,
+        showSteeringControl: false,
+        steering: { x: 0, y: 1.08, z: 0.44, radius: 0.30, tiltX: -0.20, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY: 0.82, z: -0.14, scale: 0.92, doorSide: 1, legSpread: 0.24, torsoLean: 0.16 },
+        // Solo patrol motorcycle (radio & pannier rack at rear)
+        passengerSeats: [],
+        maxAiPassengers: 0,
+        windowSpec: makeWindowDisabled(0.38, 3.0),
+      }
+    case 'ext-scooter':
+      return {
+        vehicleClass: 'scooter',
+        isOpenTwoWheeler: true,
+        showSteeringControl: false,
+        steering: { x: 0, y: 1.00, z: 0.40, radius: 0.26, tiltX: -0.16, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY: 0.77, z: -0.16, scale: 0.90, doorSide: 1, legSpread: 0.10, torsoLean: 0.08 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: 0, seatY: 0.83, z: -0.56, scale: 0.88, doorSide: 1, legSpread: 0.14, torsoLean: 0.06 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.34, 3.0),
+      }
+    case 'ext-commuter-bike':
+      return {
+        vehicleClass: 'motorcycle',
+        isOpenTwoWheeler: true,
+        showSteeringControl: false,
+        steering: { x: 0, y: 1.03, z: 0.40, radius: 0.28, tiltX: -0.20, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY: 0.79, z: -0.16, scale: 0.91, doorSide: 1, legSpread: 0.22, torsoLean: 0.18 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: 0, seatY: 0.84, z: -0.56, scale: 0.89, doorSide: 1, legSpread: 0.20, torsoLean: 0.10 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.36, 3.0),
+      }
+    case 'ext-sport-bike':
+      return {
+        vehicleClass: 'motorcycle',
+        isOpenTwoWheeler: true,
+        showSteeringControl: false,
+        steering: { x: 0, y: 0.96, z: 0.36, radius: 0.25, tiltX: -0.32, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY: 0.80, z: -0.18, scale: 0.90, doorSide: 1, legSpread: 0.25, torsoLean: 0.30 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: 0, seatY: 0.92, z: -0.58, scale: 0.86, doorSide: 1, legSpread: 0.22, torsoLean: 0.20 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.36, 3.0),
+      }
+    case 'ext-cargo-auto': {
+      // Driver sits in front cab; rear half (z < 0.05) is open freight bed — NO rear passengers!
+      const roofInnerY = height * 0.90
+      const seatY = 0.62
+      const drvScale = safeSeatedScale(0.84, seatY, roofInnerY, false)
+      return {
+        vehicleClass: 'auto',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: 0, y: 1.02, z: 0.96, radius: 0.23, tiltX: -0.24, isHandlebar: true },
+        driverSeat: { id: 'driver', role: 'driver', x: 0, seatY, z: 0.54, scale: drvScale, doorSide: 1, legSpread: 0.14, torsoLean: 0.08 },
+        passengerSeats: [],
+        maxAiPassengers: 0,
+        windowSpec: makeWindowDisabled(0.38, roofInnerY),
+      }
+    }
+    case 'ext-beige-sedan': {
+      const roofInnerY = Math.max(1.16, height * 0.89 - 0.04)
+      const seatY = 0.40
+      const drvScale = safeSeatedScale(0.76, seatY, roofInnerY, false)
+      const seatX = Math.min(0.42, width * 0.21)
+      return {
+        vehicleClass: 'sedan',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 0.74, z: 0.58, radius: 0.18, tiltX: -0.42, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 0.22, scale: drvScale, doorSide: -1, legSpread: 0.04, torsoLean: 0.05 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: -0.70, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_1', role: 'passenger', x: -seatX, seatY, z: -0.70, scale: drvScale * 0.96, doorSide: -1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_2', role: 'passenger', x: seatX, seatY, z: 0.22, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 2,
+        windowSpec: makeWindowDisabled(0.24, roofInnerY),
+      }
+    }
+    case 'ext-gold-suv': {
+      const roofInnerY = Math.max(1.56, height * 0.89 - 0.06)
+      const seatY = 0.68
+      const drvScale = safeSeatedScale(0.84, seatY, roofInnerY, false)
+      const seatX = Math.min(0.48, width * 0.22)
+      return {
+        vehicleClass: 'sedan',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.06, z: 0.72, radius: 0.20, tiltX: -0.44, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 0.30, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.04 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: -0.66, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_1', role: 'passenger', x: -seatX, seatY, z: -0.66, scale: drvScale * 0.96, doorSide: -1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_2', role: 'passenger', x: seatX, seatY, z: 0.30, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_3', role: 'passenger', x: 0, seatY, z: -1.42, scale: drvScale * 0.90, doorSide: 1, legSpread: 0.02, torsoLean: 0 },
+        ],
+        maxAiPassengers: 3,
+        windowSpec: makeWindowDisabled(0.44, roofInnerY),
+      }
+    }
+    case 'ext-offroad-4x4': {
+      const roofInnerY = Math.max(1.88, height * 0.88 - 0.06)
+      const seatY = 0.88
+      const drvScale = safeSeatedScale(0.86, seatY, roofInnerY, false)
+      const seatX = Math.min(0.50, width * 0.22)
+      return {
+        vehicleClass: 'sedan',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.26, z: 0.62, radius: 0.20, tiltX: -0.45, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 0.18, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.04 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: -0.78, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_1', role: 'passenger', x: -seatX, seatY, z: -0.78, scale: drvScale * 0.96, doorSide: -1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_2', role: 'passenger', x: seatX, seatY, z: 0.18, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 2,
+        windowSpec: makeWindowDisabled(0.58, roofInnerY),
+      }
+    }
+    case 'ext-police-car': {
+      // Roof lightbar lifts total height to 2.19m; inner cabin roof sits near ~1.84m
+      const roofInnerY = Math.min(1.82, height * 0.84)
+      const seatY = 0.72
+      const drvScale = safeSeatedScale(0.84, seatY, roofInnerY, false)
+      const seatX = Math.min(0.50, width * 0.21)
+      return {
+        vehicleClass: 'police',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.12, z: 0.66, radius: 0.20, tiltX: -0.44, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 0.24, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.04 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: 0.24, scale: drvScale * 0.97, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_1', role: 'passenger', x: seatX, seatY, z: -0.74, scale: drvScale * 0.95, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+          { id: 'pax_2', role: 'passenger', x: -seatX, seatY, z: -0.74, scale: drvScale * 0.95, doorSide: -1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.46, roofInnerY),
+      }
+    }
+    case 'ext-pickup': {
+      // Strictly forward cab seats (rear flatbed z < 0.0 is cargo ONLY)
+      const roofInnerY = Math.max(1.98, height * 0.88 - 0.06)
+      const seatY = 0.94
+      const drvScale = safeSeatedScale(0.86, seatY, roofInnerY, false)
+      const seatX = Math.min(0.48, width * 0.22)
+      return {
+        vehicleClass: 'truck',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.34, z: 0.96, radius: 0.22, tiltX: -0.46, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 0.56, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.05 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: 0.56, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.64, roofInnerY),
+      }
+    }
+    case 'ext-food-truck': {
+      // Forward driving cab; rear is kitchen workspace
+      const roofInnerY = Math.max(2.65, height * 0.88)
+      const seatY = 1.20
+      const drvScale = safeSeatedScale(0.90, seatY, roofInnerY, false)
+      const seatX = Math.min(0.62, width * 0.21)
+      return {
+        vehicleClass: 'truck',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.62, z: 1.98, radius: 0.24, tiltX: -0.50, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 1.54, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.05 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: 1.54, scale: drvScale * 0.97, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.90, roofInnerY),
+      }
+    }
+    case 'ext-cargo-lorry': {
+      // Forward cab only (flatbed z < 1.2 is cargo)
+      const roofInnerY = Math.max(2.70, height * 0.88)
+      const seatY = 1.28
+      const drvScale = safeSeatedScale(0.90, seatY, roofInnerY, false)
+      const seatX = Math.min(0.64, width * 0.22)
+      return {
+        vehicleClass: 'truck',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 1.72, z: 2.50, radius: 0.25, tiltX: -0.52, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 2.04, scale: drvScale, doorSide: -1, legSpread: 0.05, torsoLean: 0.06 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: 2.04, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.03, torsoLean: 0 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(0.96, roofInnerY),
+      }
+    }
+    case 'ext-indian-truck': {
+      // Tall Indian highway cab (crown sits at 5.04m, cab interior roof ~3.05m)
+      const roofInnerY = 3.02
+      const seatY = 1.56
+      const drvScale = safeSeatedScale(0.92, seatY, roofInnerY, false)
+      const seatX = Math.min(0.76, width * 0.22)
+      return {
+        vehicleClass: 'truck',
+        isOpenTwoWheeler: false,
+        showSteeringControl: false,
+        steering: { x: -seatX, y: 2.02, z: 2.24, radius: 0.27, tiltX: -0.52, isHandlebar: false },
+        driverSeat: { id: 'driver', role: 'driver', x: -seatX, seatY, z: 1.78, scale: drvScale, doorSide: -1, legSpread: 0.06, torsoLean: 0.06 },
+        passengerSeats: [
+          { id: 'pax_0', role: 'passenger', x: seatX, seatY, z: 1.78, scale: drvScale * 0.96, doorSide: 1, legSpread: 0.04, torsoLean: 0 },
+        ],
+        maxAiPassengers: 1,
+        windowSpec: makeWindowDisabled(1.20, roofInnerY),
+      }
+    }
+    default:
+      return null
+  }
+}
+
 /**
  * Compute accurate driver seat, passenger seats, steering control, and window cutout bounds
  * directly from each vehicle's real scaled dimensions (length, width, height).
+ * Passing `vehicleId` selects the exact calibrated per-model profile when available.
  */
 export function getVehicleOccupantSpec(
   name: string,
   length: number,
   width: number,
   height: number,
+  vehicleId?: string,
 ): VehicleOccupantSpec {
+  if (vehicleId) {
+    const exact = getPerModelOccupantSpec(vehicleId, length, width, height)
+    if (exact) return exact
+  }
   const vc = classifyVehicleForOccupants(name)
 
   // ── Motorcycle (open two-wheeler, contoured saddle y≈0.76..0.86) ──

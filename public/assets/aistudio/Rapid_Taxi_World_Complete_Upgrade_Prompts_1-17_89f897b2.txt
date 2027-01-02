@@ -1,0 +1,399 @@
+RAPID TAXI WORLD – COMPLETE THIRD-PERSON SHOOTING, MOBILE CONTROLS, COLLISION, RESPAWN, VEHICLE PERSISTENCE AND REWARD UPGRADE
+
+MASTER EXECUTION PROMPT – SECTIONS 1 TO 17
+
+Upgrade my EXISTING Rapid Taxi World project. This is an upgrade to the current game, not a new game.
+
+Inspect the existing project code, character models, weapon GLB files, animations, collision system, police system, vehicle persistence, job economy and mobile controls before editing.
+
+Do not rebuild the city, replace working systems or remove existing features. Implement the requirements below directly in the existing project, in stages, and test each stage.
+
+## 1. FIX GUN VISIBILITY – HIGHEST PRIORITY
+
+The selected gun must always be clearly visible when equipped.
+
+- Inspect the actual weapon GLB model and its hierarchy.
+- Fix model scale, rotation, orientation and attachment.
+- Attach the gun to the character's correct hand bone or a suitable attachment point.
+- Position the gun naturally in the character's hands.
+- Ensure the gun does not appear inside the character's body, float away from the hand or hide behind the character.
+- Ensure the barrel faces the correct forward direction.
+- Keep the gun visible during walking, running, aiming and shooting.
+- Make the gun follow character animations.
+- Fix GLB material, visibility and rendering issues.
+- Create separate weapon attachment configurations for each gun model. Do not use one universal position for every weapon.
+
+## 2. PROPER TWO-HAND GUN HOLDING ANIMATION
+
+The character must hold the gun naturally using both hands.
+
+- Right hand grips the weapon handle.
+- Left hand supports the front grip.
+- Arms and elbows should have natural positions.
+- Weapon must remain aligned with the character's upper body.
+- Use suitable existing GLB animations where available.
+- Use IK or procedural hand positioning if necessary.
+- Prevent hands from passing through the weapon.
+- Prevent the gun from shaking or rotating incorrectly.
+
+Support:
+- Idle with weapon equipped.
+- Walking with weapon.
+- Running with weapon.
+- Aiming.
+- Shooting.
+- Reloading.
+- Switching weapons.
+
+Inspect the actual character skeleton and animation clips. If the rig does not support a required animation directly, implement a compatible solution instead of displaying an incorrect pose.
+
+## 3. FREE FIRE / BGMI-STYLE THIRD-PERSON AIMING
+
+Implement proper third-person aiming.
+
+The camera, character upper body, arms, hands, gun and crosshair must work together.
+
+Aim behaviour:
+- Add a visible crosshair.
+- Aim using the camera direction.
+- Character upper body rotates naturally toward the aim direction.
+- Gun barrel points toward the crosshair target.
+- Character turns appropriately when aiming behind or sideways.
+- Camera follows the player smoothly.
+- Prevent sudden camera jumps.
+- Prevent the gun from aiming in a different direction from the crosshair.
+- Prevent bullets from firing in a direction different from the displayed aim.
+
+Use a camera raycast to determine the aim target. Calculate the firing direction from the weapon muzzle toward that target.
+
+Third-person camera:
+- Smooth follow camera behind the player.
+- Adjustable camera distance.
+- Adjustable camera sensitivity.
+- Smooth vertical and horizontal camera rotation.
+- Proper shoulder positioning.
+- Avoid camera clipping through buildings and vehicles.
+- Aim mode should provide a closer shoulder camera similar to BGMI.
+- Normal movement should retain a comfortable third-person view.
+
+## 4. FREE FIRE / BGMI-STYLE MOBILE CONTROL LAYOUT
+
+Create a proper responsive mobile HUD.
+
+Left side:
+- Large movement joystick.
+- Character movement in all directions.
+- Sprint option.
+- Optional joystick sensitivity setting.
+
+Right side:
+- Camera rotation touch area.
+- AIM button.
+- FIRE button.
+- JUMP button.
+- CROUCH button.
+- RELOAD button.
+- WEAPON SWITCH button.
+- INTERACT button when appropriate.
+
+Button behaviour:
+- Buttons must have proper size and spacing.
+- FIRE button should be easy to reach with the right thumb.
+- Camera movement must work while the player is moving.
+- Allow simultaneous joystick movement and camera aiming.
+- Support simultaneous aim and fire.
+- Prevent UI buttons from blocking camera movement unnecessarily.
+- Add touch feedback when buttons are pressed.
+- Avoid accidental button presses.
+- Make the HUD responsive for different mobile screen sizes and tablets.
+
+Use a layout inspired by Free Fire and BGMI, while maintaining Rapid Taxi World's own visual identity.
+
+## 5. DESKTOP CONTROLS
+
+Preserve and improve desktop keyboard and mouse controls.
+
+- WASD – movement.
+- Mouse – camera and aiming.
+- Left mouse – fire.
+- Right mouse – aim.
+- R – reload.
+- Space – jump.
+- C – crouch.
+- Shift – sprint.
+- Number keys or suitable keys – weapon switching.
+
+Ensure pointer lock and mouse sensitivity work correctly. Do not break existing vehicle controls.
+
+## 6. SHOOTING SYSTEM
+
+Implement accurate shooting mechanics.
+
+- Fire from the actual gun muzzle.
+- Bullets follow the camera-derived aim target.
+- Add muzzle flash.
+- Add suitable firing animation.
+- Add recoil.
+- Add firing sound if assets are available.
+- Add hit marker.
+- Add impact effects.
+- Add ammunition counter.
+- Add magazine capacity.
+- Add reload animation and reload timing.
+- Prevent shooting while reloading.
+- Prevent firing without ammunition.
+- Add configurable weapon fire rates and recoil.
+
+Support the existing configured weapons:
+- M416
+- AKM
+- AWM
+
+Each weapon must have its own GLB model, scale and attachment position, hand grip configuration, aim offset, fire rate, recoil, magazine size, reload duration and firing effects.
+
+## 7. CHARACTER MOVEMENT AND ANIMATIONS
+
+Improve character movement to feel like a modern third-person action game.
+
+Implement:
+- Idle.
+- Walking.
+- Running.
+- Sprinting.
+- Strafing left and right.
+- Backward movement.
+- Jumping.
+- Landing.
+- Crouching.
+- Aiming while stationary.
+- Aiming while walking.
+- Shooting while aiming.
+- Reloading.
+- Weapon switching.
+
+Movement must be smooth and responsive.
+
+The character should face the movement direction during normal movement and rotate toward the aiming direction during combat.
+
+Avoid sliding feet, sudden rotation, floating characters, broken animation transitions, gun disappearing during animation changes and movement continuing during inappropriate animations.
+
+Use available GLB animation clips. Inspect actual animation names before referencing them. If a required animation is unavailable, implement a sensible fallback.
+
+## 8. CAMERA, CROSSHAIR AND BULLET ACCURACY
+
+The crosshair, camera, weapon barrel and bullet direction must be synchronised.
+
+Implement:
+1. Camera raycast from the centre of the screen.
+2. Find the intended target point.
+3. Calculate the direction from the weapon muzzle to the target.
+4. Fire using that direction.
+5. Apply recoil and controlled spread.
+6. Update the aim direction smoothly.
+
+In third-person view, compensate for the camera-to-muzzle offset so bullets travel toward the crosshair target.
+
+Do not allow bullets to pass through nearby walls because the camera sees over or around an obstruction. Perform appropriate muzzle-to-target obstruction checks.
+
+## 9. SETTINGS AND CUSTOMISATION
+
+Add a combat settings section.
+
+- Camera sensitivity.
+- Aim sensitivity.
+- ADS sensitivity.
+- Camera distance.
+- Button size.
+- Button transparency.
+- HUD layout customisation.
+- Left/right fire button placement if practical.
+- Gyroscope aiming toggle on supported mobile devices.
+- Gyroscope sensitivity.
+- Aim assist setting if appropriate.
+
+Save user settings so they remain after restarting the game.
+
+## 10. PERFORMANCE AND EXISTING SYSTEM PRESERVATION
+
+- Preserve the existing Three.js renderer and animation loop.
+- Reuse existing character, weapon and physics systems where possible.
+- Avoid duplicate control handlers.
+- Optimise animations for mobile.
+- Avoid unnecessary raycasts and expensive calculations every frame.
+- Maintain responsive gameplay on mobile and desktop.
+- Preserve existing driving, vehicle entry/exit, jobs, traffic, garage, missions and save systems.
+
+## 11. SHOOTING AND CONTROL TESTING
+
+Test all of these:
+
+1. Gun GLB is clearly visible in the character's hand.
+2. Gun scale and orientation are correct.
+3. Both hands hold the gun correctly.
+4. Gun remains attached while walking and running.
+5. Gun remains visible while aiming.
+6. Camera and crosshair aiming are synchronised.
+7. Bullets hit the intended crosshair target.
+8. Muzzle direction is correct.
+9. Recoil works.
+10. Reloading works.
+11. All three weapon types work.
+12. Mobile joystick works.
+13. Camera can rotate while moving.
+14. Aim and fire can work simultaneously.
+15. All mobile buttons respond correctly.
+16. Desktop mouse and keyboard controls work.
+17. Character animations transition smoothly.
+18. Gyroscope works on supported devices.
+19. No existing driving or gameplay systems are broken.
+
+## 12. CRITICAL CHARACTER COLLISION FIX – BUILDINGS AND OBJECTS
+
+Currently, the character gets stuck inside buildings and other objects. Fix the actual collision and movement problems.
+
+- Inspect the existing player collision system.
+- Prevent the character from entering building walls, pillars, closed doors and solid objects.
+- Prevent walking through buildings and vehicle bodies.
+- Ensure collision boundaries match the actual world geometry.
+- Fix incorrect collision box sizes and positions.
+- Prevent the character from getting trapped between objects.
+- Avoid invisible collision walls in open walking areas.
+- Make collision detection work during walking, running, jumping and crouching.
+- Ensure the camera does not pass through walls unnecessarily.
+- If the character gets stuck, provide a safe recovery mechanism.
+
+Do not use excessively large invisible collision boxes around buildings. Use appropriate collision shapes and test doorways and accessible entrances.
+
+## 13. POLICE ARREST – SAFE RECOVERY AND RESPAWN
+
+When police catch or arrest the player, the character must not become permanently stuck inside a building, police station or other inaccessible location.
+
+Implement a proper arrest and recovery sequence.
+
+- Play an appropriate arrest animation if available.
+- Stop player movement during the arrest sequence.
+- Show a clear BUSTED / ARRESTED message.
+- Apply the existing wanted-level consequences.
+- After the arrest sequence, respawn the player at a valid safe location.
+- Ensure the player has full movement control after respawning.
+- Restore the camera and HUD correctly.
+- Prevent spawning inside buildings, walls, vehicles or inaccessible locations.
+- Avoid infinite arrest and respawn loops.
+
+Use a configured safe respawn point and validate the position before spawning.
+
+## 14. FREE ROAM SAFE SPAWN AREA
+
+Create or configure one designated free spawn area in the existing world.
+
+Requirements:
+- The player can safely spawn at this location.
+- The location must be accessible and not inside a building.
+- The player must have enough open space to move.
+- Avoid spawning in traffic lanes or on top of other objects.
+- Use this area as the fallback spawn location when the last position is invalid.
+- Keep normal save/load behaviour where the saved position is valid.
+- Use the safe spawn area after police arrest if no other valid respawn location is configured.
+
+Do not rebuild the city to create this area. Use an existing suitable open location.
+
+## 15. LAST USED VEHICLE PARKING AND PERSISTENCE
+
+When the player leaves a vehicle, remember the last used vehicle.
+
+Requirements:
+- Save the last used vehicle ID and GLB model.
+- Save its last valid parking position and rotation.
+- When the player respawns or reloads the game, restore the last used vehicle outside at a safe, accessible parking location.
+- Never spawn the vehicle inside a building, wall, road obstruction or another vehicle.
+- Preserve its correct GLB model, materials, wheels and configuration.
+- Preserve vehicle customisation where available.
+- Avoid creating duplicate copies of the last used vehicle.
+- If the saved parking position is blocked, find a nearby valid parking location.
+- If the original position cannot be used, place the vehicle at a designated safe parking point.
+
+The vehicle should be parked outside near the player, not automatically placed inside a garage or building.
+
+Do not reset the vehicle to a box or placeholder model. Reuse the saved vehicle instance/state where the architecture allows, and ensure only one persistent copy exists.
+
+## 16. INCREASE ALL JOB REWARDS AND TRIP BONUSES BY 10 TIMES
+
+Increase the existing job economy rewards by exactly 10×.
+
+Apply this multiplier to:
+- Auto passenger fares.
+- Taxi passenger fares.
+- Bike delivery rewards.
+- Food delivery rewards.
+- Parcel delivery rewards.
+- Cargo loader jobs.
+- Van and truck transport jobs.
+- Bus route jobs.
+- Long-distance trips.
+- Premium passenger trips.
+- Distance bonuses.
+- Trip completion bonuses.
+- Time and performance bonuses.
+- Additional job incentives.
+
+Examples:
+- Previous reward: ₹100 → New reward: ₹1,000.
+- Previous trip bonus: ₹50 → New trip bonus: ₹500.
+- Previous reward: ₹250 → New reward: ₹2,500.
+
+Important:
+- Use a central reward multiplier of 10×.
+- Apply it consistently to every existing job category.
+- Do not multiply the same reward twice.
+- Do not accidentally multiply saved player money or existing balances.
+- Do not change vehicle purchase prices, fuel costs, repair costs or other expenses unless specifically required by the existing job reward calculation.
+- Ensure displayed rewards match the actual amount credited to the player's balance.
+- Ensure saved job rewards remain consistent after restarting the game.
+
+## 17. FINAL COLLISION, RESPAWN, VEHICLE AND ECONOMY TESTING
+
+Test these scenarios:
+
+1. Walk around buildings without entering walls.
+2. Walk through doorways and accessible entrances.
+3. Verify the player cannot get stuck inside building geometry.
+4. Get caught by police and verify arrest recovery.
+5. Verify the player respawns at a safe location.
+6. Verify the safe spawn area is accessible.
+7. Leave a vehicle and restart the game.
+8. Confirm the last used vehicle is restored outside.
+9. Confirm the vehicle is the correct GLB model.
+10. Confirm no duplicate vehicle is created.
+11. Test blocked parking-position recovery.
+12. Verify all job rewards are exactly 10× the previous values.
+13. Verify trip bonuses are also 10×.
+14. Verify money is credited correctly only once.
+15. Verify existing game systems and save data remain functional.
+
+## FINAL EXECUTION INSTRUCTIONS
+
+Do not just create a plan or explain how to implement these features. Inspect the actual existing project and assets, then implement the requirements directly.
+
+Work in stages:
+1. Fix gun visibility, hand attachment and two-hand holding.
+2. Fix third-person camera, aiming, crosshair and bullet direction.
+3. Implement movement, animations and mobile/desktop HUD controls.
+4. Add combat settings and test weapons.
+5. Fix building and object collisions.
+6. Implement safe arrest recovery and free-roam spawn.
+7. Implement last-used vehicle persistence and safe outside parking.
+8. Apply the 10× reward multiplier consistently and test the economy.
+
+After each stage, run the game and fix errors before continuing.
+
+STRICT RULES:
+- Upgrade the existing Rapid Taxi World project only.
+- Do not create a new game or rebuild the city.
+- Do not remove existing features or overwrite working systems unnecessarily.
+- Do not invent asset paths, GLB files or animation names.
+- Do not use cube/box placeholders for weapons, vehicles or characters.
+- Do not claim a feature is complete unless it has been implemented and tested.
+- Preserve existing progress, save data, vehicles, jobs, traffic, garage and missions.
+- Keep mobile performance and desktop compatibility.
+
+At the end, provide a clear report of files changed, features implemented, tests actually passed, and any remaining limitations. If a requirement cannot be completed because an asset or system is missing, identify the exact issue and continue with the remaining requirements.

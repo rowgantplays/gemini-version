@@ -1,10 +1,11 @@
-import type { VehicleCategory } from './catalog'
+import type { VehicleCategory, VehicleDef } from './catalog'
 import type { P } from './gps'
 import { route } from './gps'
 import { KARNATAKA_DISTRICTS } from './karnatakaWorld'
 import { findOsmRouteDetailed, snapToOsmRoad } from './src/modules/bengaluruRoadGraph'
 import { osmWorld } from './src/modules/osmWorldState'
 import {
+  JOB_REWARD_MULTIPLIER,
   calculateBengaluruFare,
   recommendVehicleForDistance,
   type FareBreakdown,
@@ -70,6 +71,11 @@ export interface DispatchOffer {
   surgeLabel?: string
   recommendedNote?: string
   estimatedBreakdown?: FareBreakdown
+  isNightJob?: boolean
+  riskLevel?: 'low' | 'medium' | 'high'
+  cargoStatus?: string
+  triggersPoliceChase?: boolean
+  eligibleVehicleLabel?: string
 }
 
 export interface ActiveDispatchJob extends DispatchOffer {
@@ -603,7 +609,7 @@ export function generateRideOffers(level: number, seed = Math.floor(Date.now() /
         distanceM: pair.distM,
         estDurationSec: Math.round(pair.distM / (kind === 'CarTaxi' ? 9.5 : 7.8) + 28),
         baseFare: breakdown.subtotal,
-        potentialTip: tip,
+        potentialTip: Math.round(tip * JOB_REWARD_MULTIPLIER),
         minLevel: 1,
         surgeLabel: surge > 1 ? `Peak ×${surge.toFixed(2)}` : undefined,
         recommendedNote: rec.reason,
@@ -644,7 +650,7 @@ export function generateRideOffers(level: number, seed = Math.floor(Date.now() /
       distanceM: pair.dist,
       estDurationSec: Math.round(pair.dist / 8.5 + 14),
       baseFare: bd.subtotal,
-      potentialTip: 15 + i * 5,
+      potentialTip: (15 + i * 5) * JOB_REWARD_MULTIPLIER,
       minLevel: 1,
       surgeLabel: surge > 1 ? `Peak ×${surge.toFixed(2)}` : undefined,
       recommendedNote: 'Best for short rides (≤ 2 km)',
@@ -668,7 +674,7 @@ export function generateRideOffers(level: number, seed = Math.floor(Date.now() /
       distanceM: pair.dist,
       estDurationSec: Math.round(pair.dist / 7.2 + 20),
       baseFare: bd.subtotal,
-      potentialTip: 25 + i * 10,
+      potentialTip: (25 + i * 10) * JOB_REWARD_MULTIPLIER,
       minLevel: 1,
       surgeLabel: surge > 1 ? `Peak ×${surge.toFixed(2)}` : undefined,
       recommendedNote: 'Best for local rides (≤ 2 km)',
@@ -694,7 +700,7 @@ export function generateRideOffers(level: number, seed = Math.floor(Date.now() /
       distanceM: pair.dist,
       estDurationSec: Math.round(pair.dist / 10.5 + 22),
       baseFare: bd.subtotal,
-      potentialTip: 45 + (i === 1 ? 25 : 0),
+      potentialTip: (45 + (i === 1 ? 25 : 0)) * JOB_REWARD_MULTIPLIER,
       minLevel: i === 1 ? 2 : 1,
       surgeLabel: vipMult > 1 ? `Peak ×${vipMult.toFixed(2)}` : undefined,
       recommendedNote: 'Best for 3–5+ km city rides',
@@ -741,7 +747,7 @@ export function generateFoodOrders(level: number, seed = Math.floor(Date.now() /
         estDurationSec: Math.round(pair.distM / 8 + 25),
         timeLimitSec: Math.round(f.prepSec + pair.distM / 5.5),
         baseFare: bd.subtotal,
-        potentialTip: 28,
+        potentialTip: 28 * JOB_REWARD_MULTIPLIER,
         minLevel: 1,
         recommendedNote: 'QuickBite 2-wheeler delivery',
         estimatedBreakdown: bd,
@@ -777,8 +783,8 @@ export function generateFoodOrders(level: number, seed = Math.floor(Date.now() /
       distanceM: pair.dist,
       estDurationSec: Math.round(pair.dist / 8 + 18),
       timeLimitSec: Math.round(shop.prepSec + pair.dist / 4.2),
-      baseFare: Math.round((shop.basePay + pair.dist * 0.85) * bonusMult),
-      potentialTip: isBulk ? 40 : 28,
+      baseFare: Math.round((shop.basePay + pair.dist * 0.85) * bonusMult * JOB_REWARD_MULTIPLIER),
+      potentialTip: (isBulk ? 40 : 28) * JOB_REWARD_MULTIPLIER,
       minLevel: isBulk ? 2 : 1,
       surgeLabel: isBulk ? 'Bulk Bonus' : level >= 3 ? 'Hot Order ×1.2' : undefined,
     })
@@ -804,8 +810,8 @@ export function buildBusDispatchJob(routeIdx: number): ActiveDispatchJob {
     dropoff: r.stops[r.stops.length - 1].at,
     distanceM: totalDist,
     estDurationSec: Math.round(totalDist / 7.5 + r.stops.length * 10),
-    baseFare: 180 + r.stops.length * 42,
-    potentialTip: 75,
+    baseFare: (180 + r.stops.length * 42) * JOB_REWARD_MULTIPLIER,
+    potentialTip: 75 * JOB_REWARD_MULTIPLIER,
     routeCode: r.code,
     busStops: r.stops,
     minLevel: 1,
@@ -821,12 +827,188 @@ export function getRecommendedCategory(kind: DispatchKind): VehicleCategory {
   return 'bus'
 }
 
+export type VehicleJobRole =
+  | 'bike_taxi_delivery'
+  | 'delivery_only'
+  | 'cargo_only'
+  | 'food_truck'
+  | 'auto_passenger'
+  | 'car_taxi'
+  | 'bus_route'
+  | 'police_patrol'
+
 /**
- * STRICT job allocation matrix keyed by current vehicle category:
- * - bike: Bike Taxi + Food Delivery ONLY
- * - auto: Auto passenger rides ONLY
- * - car:  Taxi rides ONLY
- * - bus:  Bus passenger routes ONLY
+ * Resolve a vehicle's authentic real-world job role from its exact model ID & specs.
+ * Prevents coarse category bugs like cargo lorries receiving BMTC bus routes,
+ * delivery bikes with rear boxes receiving pillion passengers, cargo autos getting
+ * passenger rides, or police vehicles receiving civilian taxi/delivery jobs.
+ */
+export function getVehicleJobRole(def: Pick<VehicleDef, 'id' | 'category' | 'seats'>): VehicleJobRole {
+  switch (def.id) {
+    case 'ext-police-bike':
+    case 'ext-police-car':
+      return 'police_patrol'
+    case 'ext-delivery-bike':
+      return 'delivery_only'
+    case 'ext-cargo-auto':
+    case 'ext-pickup':
+    case 'ext-cargo-lorry':
+    case 'ext-indian-truck':
+      return 'cargo_only'
+    case 'ext-food-truck':
+      return 'food_truck'
+    case 'citybus':
+    case 'sleeper':
+      return 'bus_route'
+    case 'auto':
+    case 'auto2':
+      return 'auto_passenger'
+    case 'scooter':
+    case 'ext-scooter':
+    case 'ext-commuter-bike':
+    case 'ext-sport-bike':
+      return 'bike_taxi_delivery'
+    case 'modern':
+    case 'ext-beige-sedan':
+    case 'ext-gold-suv':
+    case 'ext-offroad-4x4':
+      return 'car_taxi'
+    default:
+      if (def.category === 'bike') return def.seats >= 2 ? 'bike_taxi_delivery' : 'delivery_only'
+      if (def.category === 'auto') return 'auto_passenger'
+      if (def.category === 'bus') return def.seats >= 12 ? 'bus_route' : 'cargo_only'
+      return 'car_taxi'
+  }
+}
+
+export function getCompatibleDispatchKindsForVehicle(
+  def: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+): DispatchKind[] {
+  const role = getVehicleJobRole(def)
+  switch (role) {
+    case 'police_patrol':
+      return []
+    case 'delivery_only':
+    case 'cargo_only':
+    case 'food_truck':
+      return ['Delivery']
+    case 'bike_taxi_delivery':
+      return ['BikeTaxi', 'Delivery']
+    case 'auto_passenger':
+      return ['Auto']
+    case 'car_taxi':
+      return ['CarTaxi']
+    case 'bus_route':
+      return ['Bus']
+  }
+}
+
+export function getVehicleJobLabel(def: Pick<VehicleDef, 'id' | 'category' | 'seats'>): string {
+  switch (getVehicleJobRole(def)) {
+    case 'police_patrol':
+      return 'Police Patrol / Free Roam Only'
+    case 'delivery_only':
+      return 'Food & Parcel Delivery Only'
+    case 'cargo_only':
+      return 'Commercial Cargo & Goods Delivery'
+    case 'food_truck':
+      return 'Mobile Kitchen & Food Delivery'
+    case 'bike_taxi_delivery':
+      return 'Bike Taxi & Food Delivery'
+    case 'auto_passenger':
+      return 'Auto Passenger Rides (≤ 2 km)'
+    case 'car_taxi':
+      return 'Taxi Passenger Rides (3–5+ km)'
+    case 'bus_route':
+      return 'BMTC City & Highway Bus Routes'
+  }
+}
+
+export function isOfferCompatibleWithVehicle(
+  def: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+  kind: DispatchKind,
+): boolean {
+  return getCompatibleDispatchKindsForVehicle(def).includes(kind)
+}
+
+export function filterOffersForVehicleDef(
+  def: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+  offers: DispatchOffer[],
+): DispatchOffer[] {
+  const allowed = new Set(getCompatibleDispatchKindsForVehicle(def))
+  if (allowed.size === 0) return []
+  return offers.filter((o) => allowed.has(o.kind))
+}
+
+const CARGO_LOADS: readonly string[] = [
+  'Wholesale Rice & Dal Sacks (120 kg)',
+  'Fresh APMC Vegetable Crates',
+  'Construction Cement & Hardware Pack',
+  'Beverage Cartons & Dairy Crates',
+  'Textile Bales · Chickpet Market',
+  'Electronics & Appliance Consignment',
+  'Bakery Flour Drums & Packaging',
+  'Cold-Chain Grocery Pallets',
+]
+
+export function generateDeliveryOrdersForVehicle(
+  def: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+  level: number,
+  seed: number,
+): DispatchOffer[] {
+  const role = getVehicleJobRole(def)
+  const baseOrders = generateFoodOrders(level, seed)
+  if (role === 'cargo_only') {
+    const isHeavy = def.id === 'ext-cargo-lorry' || def.id === 'ext-indian-truck'
+    const payMult = isHeavy ? 2.15 : def.id === 'ext-pickup' ? 1.55 : 1.25
+    const tipMult = isHeavy ? 1.9 : 1.35
+    return baseOrders.map((ord, idx) => ({
+      ...ord,
+      id: `cargo-${def.id}-${seed}-${idx}`,
+      title: isHeavy
+        ? `Freight Dispatch · ${ord.pickupName}`
+        : `Cargo Drop · ${ord.pickupName}`,
+      items: [CARGO_LOADS[(seed + idx * 3) % CARGO_LOADS.length]],
+      baseFare: Math.round(ord.baseFare * payMult),
+      potentialTip: Math.round(ord.potentialTip * tipMult),
+      timeLimitSec: ord.timeLimitSec ? Math.round(ord.timeLimitSec * (isHeavy ? 1.45 : 1.2)) : undefined,
+      recommendedNote: isHeavy
+        ? 'Heavy commercial cargo carrier'
+        : 'Commercial freight delivery',
+    }))
+  }
+  if (role === 'food_truck') {
+    return baseOrders.map((ord, idx) => ({
+      ...ord,
+      id: `foodtruck-${seed}-${idx}`,
+      title: `Catering Order · ${ord.pickupName}`,
+      baseFare: Math.round(ord.baseFare * 1.45),
+      potentialTip: Math.round(ord.potentialTip * 1.3),
+      recommendedNote: 'Mobile kitchen catering delivery',
+    }))
+  }
+  return baseOrders
+}
+
+export function generateCompatibleAlertPoolForVehicle(
+  def: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+  level: number,
+  seed: number,
+): DispatchOffer[] {
+  const role = getVehicleJobRole(def)
+  if (role === 'police_patrol' || role === 'bus_route') return []
+  if (role === 'delivery_only' || role === 'cargo_only' || role === 'food_truck') {
+    return generateDeliveryOrdersForVehicle(def, level, seed)
+  }
+  if (role === 'bike_taxi_delivery') {
+    const pool = seed % 2 === 0 ? generateFoodOrders(level, seed) : generateRideOffers(level, seed)
+    return filterOffersForVehicleDef(def, pool)
+  }
+  return filterOffersForVehicleDef(def, generateRideOffers(level, seed))
+}
+
+/**
+ * Legacy category-level helpers (kept for compatibility with callers without a full VehicleDef).
  */
 export function getCompatibleDispatchKinds(category: VehicleCategory): DispatchKind[] {
   if (category === 'bike') return ['BikeTaxi', 'Delivery']
@@ -856,6 +1038,194 @@ export function generateCompatibleAlertPool(
   if (category === 'auto') return filterOffersForVehicle('auto', generateRideOffers(level, seed))
   if (category === 'car') return filterOffersForVehicle('car', generateRideOffers(level, seed))
   return []
+}
+
+export interface LateNightJobSpec {
+  idKey: string
+  title: string
+  kind: DispatchKind
+  riskLevel: 'low' | 'medium' | 'high'
+  triggersPoliceChase: boolean
+  cargoStatus: string
+  eligibleLabel: string
+  eligibleRoles: VehicleJobRole[]
+  basePayBeforeMult: number
+  tipBeforeMult: number
+  minDist: number
+  maxDist: number
+  timeLimitSec?: number
+  items?: string[]
+}
+
+const LATE_NIGHT_SPECS: LateNightJobSpec[] = [
+  {
+    idKey: 'premium-flour-bakery',
+    title: 'Premium Flour Delivery · Bakery Run',
+    kind: 'Delivery',
+    riskLevel: 'low',
+    triggersPoliceChase: false,
+    cargoStatus: 'Sealed · Premium Flour (25 kg)',
+    eligibleLabel: 'Taxi / Scooter / Auto / Van / Truck',
+    eligibleRoles: ['car_taxi', 'bike_taxi_delivery', 'delivery_only', 'auto_passenger', 'cargo_only', 'food_truck'],
+    basePayBeforeMult: 145,
+    tipBeforeMult: 45,
+    minDist: 90,
+    maxDist: 260,
+    timeLimitSec: 210,
+    items: ['Sealed Premium Flour Sack (25 kg)'],
+  },
+  {
+    idKey: 'premium-flour-urgent',
+    title: 'Premium Flour Delivery · Late-Night Express',
+    kind: 'Delivery',
+    riskLevel: 'high',
+    triggersPoliceChase: true,
+    cargoStatus: 'Sealed · High-Value Flour Crate',
+    eligibleLabel: 'Taxi / Scooter / Auto / Van / Truck',
+    eligibleRoles: ['car_taxi', 'bike_taxi_delivery', 'delivery_only', 'auto_passenger', 'cargo_only', 'food_truck'],
+    basePayBeforeMult: 280,
+    tipBeforeMult: 95,
+    minDist: 140,
+    maxDist: 320,
+    timeLimitSec: 175,
+    items: ['Unmarked Premium Flour Batch (50 kg)'],
+  },
+  {
+    idKey: 'vip-night-pickup',
+    title: 'Premium Passenger Pickup',
+    kind: 'CarTaxi',
+    riskLevel: 'low',
+    triggersPoliceChase: false,
+    cargoStatus: 'VIP Passenger · Discreet Drop',
+    eligibleLabel: 'Taxi / Sedan / SUV',
+    eligibleRoles: ['car_taxi'],
+    basePayBeforeMult: 210,
+    tipBeforeMult: 70,
+    minDist: 160,
+    maxDist: 360,
+    timeLimitSec: 240,
+  },
+  {
+    idKey: 'urgent-night-taxi',
+    title: 'Urgent Late-Night Taxi Trip',
+    kind: 'Auto',
+    riskLevel: 'medium',
+    triggersPoliceChase: false,
+    cargoStatus: 'Priority Passenger · Tight Schedule',
+    eligibleLabel: 'Auto / Taxi / Bike Taxi',
+    eligibleRoles: ['auto_passenger', 'car_taxi', 'bike_taxi_delivery'],
+    basePayBeforeMult: 165,
+    tipBeforeMult: 55,
+    minDist: 110,
+    maxDist: 280,
+    timeLimitSec: 190,
+  },
+  {
+    idKey: 'late-night-parcel',
+    title: 'Late-Night Parcel Delivery',
+    kind: 'Delivery',
+    riskLevel: 'high',
+    triggersPoliceChase: true,
+    cargoStatus: 'Fragile · Urgent Sealed Parcel',
+    eligibleLabel: 'Scooter / Delivery / Auto / Van / Taxi',
+    eligibleRoles: ['bike_taxi_delivery', 'delivery_only', 'auto_passenger', 'cargo_only', 'car_taxi', 'food_truck'],
+    basePayBeforeMult: 255,
+    tipBeforeMult: 85,
+    minDist: 130,
+    maxDist: 310,
+    timeLimitSec: 165,
+    items: ['Locked Courier Case'],
+  },
+  {
+    idKey: 'commercial-remote-drop',
+    title: 'Remote Commercial Drop',
+    kind: 'Delivery',
+    riskLevel: 'medium',
+    triggersPoliceChase: false,
+    cargoStatus: 'Commercial Manifest · Verified',
+    eligibleLabel: 'Cargo / Pickup / Truck / Auto / Taxi',
+    eligibleRoles: ['cargo_only', 'food_truck', 'car_taxi', 'auto_passenger', 'delivery_only'],
+    basePayBeforeMult: 195,
+    tipBeforeMult: 60,
+    minDist: 150,
+    maxDist: 340,
+    timeLimitSec: 240,
+    items: ['Late-Night Market Supply Box'],
+  },
+]
+
+/**
+ * Generates late-night jobs (`Premium Flour` deliveries, VIP pickups, urgent parcels,
+ * and remote commercial drops). Applies `JOB_REWARD_MULTIPLIER` (10×) **exactly once**
+ * — callers MUST NOT multiply `baseFare` or `potentialTip` again.
+ */
+export function generateLateNightJobs(
+  level: number,
+  vehDef: Pick<VehicleDef, 'id' | 'category' | 'seats'>,
+  isLateNight: boolean,
+  seed = Math.floor(Date.now() / 30000),
+): DispatchOffer[] {
+  const role = getVehicleJobRole(vehDef)
+  if (role === 'police_patrol') return []
+
+  const osmPools = getOsmJobPools()
+  const usedKeys = new Set<string>()
+  const levelBonus = 1 + Math.min(0.45, Math.max(0, level - 1) * 0.05)
+
+  return LATE_NIGHT_SPECS.map((spec, idx) => {
+    const eligible = spec.eligibleRoles.includes(role)
+    let from = CITY_LOCATIONS[(seed + idx * 5) % CITY_LOCATIONS.length]
+    let to = OUTSKIRT_LOCATIONS[(seed + idx * 3) % OUTSKIRT_LOCATIONS.length]
+    let distM = measureRouteDistance(from.at, to.at)
+
+    if (osmPools && osmPools.pickups.length > 0 && osmPools.dropoffs.length > 0) {
+      const pair = pickVerifiedOsmPair(
+        osmPools.pickups,
+        osmPools.dropoffs,
+        Math.max(450, spec.minDist * 4),
+        Math.max(1600, spec.maxDist * 6),
+        seed + idx * 17,
+        usedKeys,
+      )
+      if (pair) {
+        from = pair.from
+        to = pair.to
+        distM = pair.distM
+      }
+    }
+
+    // Apply JOB_REWARD_MULTIPLIER (10x) ONCE here.
+    const nightSurge = isLateNight ? 1.15 : 1.0
+    const baseFare = Math.round(spec.basePayBeforeMult * levelBonus * nightSurge * JOB_REWARD_MULTIPLIER)
+    const potentialTip = Math.round(spec.tipBeforeMult * levelBonus * JOB_REWARD_MULTIPLIER)
+
+    return {
+      id: `night-${spec.idKey}-${seed}-${idx}`,
+      kind: spec.kind,
+      title: spec.title,
+      customer: CUSTOMERS[(seed + idx * 4) % CUSTOMERS.length],
+      pickupName: from.name,
+      pickup: from.at,
+      dropoffName: to.name,
+      dropoff: to.at,
+      items: spec.items,
+      distanceM: distM,
+      estDurationSec: Math.round(distM / 8.5 + 30),
+      timeLimitSec: spec.timeLimitSec,
+      baseFare,
+      potentialTip,
+      minLevel: 1,
+      surgeLabel: spec.riskLevel === 'high' ? 'High Risk · Chase!' : isLateNight ? 'Night Bonus' : '21:00–05:00 Bonus',
+      recommendedNote: eligible
+        ? `Compatible · ${spec.eligibleLabel}`
+        : `Switch vehicle: ${spec.eligibleLabel}`,
+      isNightJob: true,
+      riskLevel: spec.riskLevel,
+      cargoStatus: spec.cargoStatus,
+      triggersPoliceChase: spec.triggersPoliceChase,
+      eligibleVehicleLabel: spec.eligibleLabel,
+    }
+  })
 }
 
 export function computeDeliveryRating(timeLeftSec: number, totalLimitSec: number, damageDelta: number): number {

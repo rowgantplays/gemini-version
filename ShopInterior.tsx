@@ -1,8 +1,72 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { Group } from 'three'
+import { Box3, DoubleSide, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { getHumanArchetypes, getHumanMaterial } from './humanModels'
 import type { ActiveDispatchJob, ShopOutlet } from './jobsSystem'
+
+const _interiorLoader = new GLTFLoader()
+const _interiorCache = new Map<string, Promise<Group | null>>()
+
+function getShopInteriorGlbUrl(category: ShopOutlet['category']): string {
+  if (category === 'grocery' || category === 'supermarket') return '/models/interiors/convenience-store-interior.glb'
+  if (category === 'biryani' || category === 'dessert') return '/models/interiors/restaurant-interior.glb'
+  return '/models/interiors/fast-food-restaurant-interior.glb'
+}
+
+function loadInteriorGlb(url: string): Promise<Group | null> {
+  const existing = _interiorCache.get(url)
+  if (existing) return existing
+  const p = _interiorLoader
+    .loadAsync(url)
+    .then((gltf) => {
+      const root = gltf.scene
+      root.updateMatrixWorld(true)
+      const box = new Box3().setFromObject(root)
+      const size = box.getSize(new Vector3())
+      const mid = box.getCenter(new Vector3())
+      const targetW = 8.4
+      const scale = targetW / Math.max(0.01, size.x)
+      root.traverse((o) => {
+        if (o instanceof Mesh) {
+          o.receiveShadow = true
+          const mats = Array.isArray(o.material) ? o.material : [o.material]
+          for (const m of mats) {
+            if (m instanceof MeshStandardMaterial) {
+              m.side = DoubleSide
+              if (m.map) m.map.anisotropy = 4
+            }
+          }
+        }
+      })
+      const wrapper = new Group()
+      root.position.set(-mid.x, -box.min.y, -mid.z)
+      wrapper.add(root)
+      wrapper.scale.setScalar(scale)
+      return wrapper
+    })
+    .catch((err) => {
+      console.warn('[ShopInterior] Failed to load interior GLB', url, err)
+      return null
+    })
+  _interiorCache.set(url, p)
+  return p
+}
+
+function LazyGlbInterior({ url }: { url: string }) {
+  const [group, setGroup] = useState<Group | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    loadInteriorGlb(url).then((tpl) => {
+      if (!cancelled && tpl) setGroup(tpl.clone(true))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [url])
+  if (!group) return null
+  return <primitive object={group} position={[0, 0, -1.6]} />
+}
 
 export interface ShopProduct {
   name: string
@@ -23,6 +87,7 @@ export function getShopProducts(shop: ShopOutlet): ShopProduct[] {
 
 /** Live 3D interior scene rendered inside the shop modal with staff, customers, shelves & warm lighting. */
 function InteriorScene({ shop }: { shop: ShopOutlet }) {
+  const glbUrl = useMemo(() => getShopInteriorGlbUrl(shop.category), [shop.category])
   const arches = useMemo(() => getHumanArchetypes(), [])
   const mat = useMemo(() => getHumanMaterial(), [])
   const keeper = arches.find((a) => a.role === 'shopkeeper') ?? arches[0]
@@ -31,6 +96,17 @@ function InteriorScene({ shop }: { shop: ShopOutlet }) {
   const keeperRef = useRef<Group>(null)
   const rArmRef = useRef<Group>(null)
   const custRef = useRef<Group>(null)
+  const [glbReady, setGlbReady] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    loadInteriorGlb(glbUrl).then((res) => {
+      if (!cancelled && res) setGlbReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [glbUrl])
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
@@ -42,82 +118,88 @@ function InteriorScene({ shop }: { shop: ShopOutlet }) {
   return (
     <>
       <color attach="background" args={['#1e1b18']} />
-      <ambientLight intensity={0.75} />
+      <ambientLight intensity={0.9} />
       <pointLight position={[0, 3.3, 0.8]} intensity={18} color="#fff1d0" distance={14} />
       <pointLight position={[-2.6, 2.8, -1]} intensity={8} color={shop.brandColor} distance={9} />
       <pointLight position={[2.6, 2.8, -1]} intensity={8} color="#ffe8c2" distance={9} />
 
-      {/* Warm tiled floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-        <planeGeometry args={[10, 8]} />
-        <meshStandardMaterial color="#e7dfd3" roughness={0.42} />
-      </mesh>
-      {/* Back wall & side walls */}
-      <mesh position={[0, 2, -3.5]}>
-        <boxGeometry args={[10, 4, 0.3]} />
-        <meshStandardMaterial color={shop.accentColor} roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 3.35, -3.3]}>
-        <boxGeometry args={[6.2, 0.75, 0.14]} />
-        <meshStandardMaterial color={shop.brandColor} emissive={shop.brandColor} emissiveIntensity={0.45} />
-      </mesh>
-      <mesh position={[-4.8, 2, 0]}>
-        <boxGeometry args={[0.3, 4, 8]} />
-        <meshStandardMaterial color="#d6cfc4" roughness={0.85} />
-      </mesh>
-      <mesh position={[4.8, 2, 0]}>
-        <boxGeometry args={[0.3, 4, 8]} />
-        <meshStandardMaterial color="#d6cfc4" roughness={0.85} />
-      </mesh>
-
-      {/* Branded service counter & glass display case */}
-      <mesh position={[0, 0.52, -0.7]}>
-        <boxGeometry args={[4.8, 1.04, 1.0]} />
-        <meshStandardMaterial color="#4a3728" roughness={0.62} />
-      </mesh>
-      <mesh position={[0, 1.08, -0.7]}>
-        <boxGeometry args={[5.0, 0.12, 1.18]} />
-        <meshStandardMaterial color={shop.brandColor} roughness={0.35} />
-      </mesh>
-      <mesh position={[-1.1, 1.38, -0.7]}>
-        <boxGeometry args={[1.6, 0.5, 0.65]} />
-        <meshStandardMaterial color="#bae6fd" transparent opacity={0.45} roughness={0.1} metalness={0.2} />
-      </mesh>
-      {/* Cash register */}
-      <mesh position={[1.25, 1.28, -0.68]}>
-        <boxGeometry args={[0.52, 0.34, 0.42]} />
-        <meshStandardMaterial color="#1f2937" roughness={0.4} metalness={0.5} />
-      </mesh>
-
-      {/* Display shelves on left and back */}
-      {[-2.4, 2.4].map((sx) => (
-        <group key={sx} position={[sx, 0, -2.8]}>
-          <mesh position={[0, 1.1, 0]}>
-            <boxGeometry args={[1.9, 2.2, 0.45]} />
-            <meshStandardMaterial color="#6b4f3a" roughness={0.78} />
+      {glbReady ? (
+        <LazyGlbInterior url={glbUrl} />
+      ) : (
+        <>
+          {/* Warm tiled floor */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+            <planeGeometry args={[10, 8]} />
+            <meshStandardMaterial color="#e7dfd3" roughness={0.42} />
           </mesh>
-          {[0.6, 1.15, 1.7].map((sy, idx) => (
-            <mesh key={sy} position={[0, sy, 0.25]}>
-              <boxGeometry args={[1.6, 0.22, 0.24]} />
-              <meshStandardMaterial color={idx % 2 === 0 ? shop.brandColor : '#fbbf24'} roughness={0.48} />
-            </mesh>
+          {/* Back wall & side walls */}
+          <mesh position={[0, 2, -3.5]}>
+            <boxGeometry args={[10, 4, 0.3]} />
+            <meshStandardMaterial color={shop.accentColor} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 3.35, -3.3]}>
+            <boxGeometry args={[6.2, 0.75, 0.14]} />
+            <meshStandardMaterial color={shop.brandColor} emissive={shop.brandColor} emissiveIntensity={0.45} />
+          </mesh>
+          <mesh position={[-4.8, 2, 0]}>
+            <boxGeometry args={[0.3, 4, 8]} />
+            <meshStandardMaterial color="#d6cfc4" roughness={0.85} />
+          </mesh>
+          <mesh position={[4.8, 2, 0]}>
+            <boxGeometry args={[0.3, 4, 8]} />
+            <meshStandardMaterial color="#d6cfc4" roughness={0.85} />
+          </mesh>
+
+          {/* Branded service counter & glass display case */}
+          <mesh position={[0, 0.52, -0.7]}>
+            <boxGeometry args={[4.8, 1.04, 1.0]} />
+            <meshStandardMaterial color="#4a3728" roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 1.08, -0.7]}>
+            <boxGeometry args={[5.0, 0.12, 1.18]} />
+            <meshStandardMaterial color={shop.brandColor} roughness={0.35} />
+          </mesh>
+          <mesh position={[-1.1, 1.38, -0.7]}>
+            <boxGeometry args={[1.6, 0.5, 0.65]} />
+            <meshStandardMaterial color="#bae6fd" transparent opacity={0.45} roughness={0.1} metalness={0.2} />
+          </mesh>
+          {/* Cash register */}
+          <mesh position={[1.25, 1.28, -0.68]}>
+            <boxGeometry args={[0.52, 0.34, 0.42]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.4} metalness={0.5} />
+          </mesh>
+
+          {/* Display shelves on left and back */}
+          {[-2.4, 2.4].map((sx) => (
+            <group key={sx} position={[sx, 0, -2.8]}>
+              <mesh position={[0, 1.1, 0]}>
+                <boxGeometry args={[1.9, 2.2, 0.45]} />
+                <meshStandardMaterial color="#6b4f3a" roughness={0.78} />
+              </mesh>
+              {[0.6, 1.15, 1.7].map((sy, idx) => (
+                <mesh key={sy} position={[0, sy, 0.25]}>
+                  <boxGeometry args={[1.6, 0.22, 0.24]} />
+                  <meshStandardMaterial color={idx % 2 === 0 ? shop.brandColor : '#fbbf24'} roughness={0.48} />
+                </mesh>
+              ))}
+            </group>
           ))}
-        </group>
-      ))}
 
-      {/* Pendant ceiling lamps */}
-      {[-1.8, 0, 1.8].map((lx) => (
-        <group key={lx} position={[lx, 3.2, -0.5]}>
-          <mesh position={[0, 0.3, 0]}>
-            <cylinderGeometry args={[0.02, 0.02, 0.6, 6]} />
-            <meshStandardMaterial color="#111827" />
-          </mesh>
-          <mesh>
-            <coneGeometry args={[0.26, 0.24, 10]} />
-            <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={1.6} />
-          </mesh>
-        </group>
-      ))}
+          {/* Pendant ceiling lamps */}
+          {[-1.8, 0, 1.8].map((lx) => (
+            <group key={lx} position={[lx, 3.2, -0.5]}>
+              <mesh position={[0, 0.3, 0]}>
+                <cylinderGeometry args={[0.02, 0.02, 0.6, 6]} />
+                <meshStandardMaterial color="#111827" />
+              </mesh>
+              <mesh>
+                <coneGeometry args={[0.26, 0.24, 10]} />
+                <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={1.6} />
+              </mesh>
+            </group>
+          ))}
+        </>
+      )}
 
       {/* Animated Shopkeeper behind counter */}
       <group ref={keeperRef} position={[0.1, 0, -1.55]} scale={keeper.scale}>

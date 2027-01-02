@@ -17,6 +17,7 @@ import {
   loadFuelEfficiencyConfig,
 } from './src/modules/fuelEfficiency'
 import {
+  JOB_REWARD_MULTIPLIER,
   calculateBengaluruFare,
   type FareBreakdown,
 } from './src/modules/fareSystem'
@@ -30,18 +31,16 @@ import {
 } from './catalog'
 import { useVehicleKit } from './kit'
 import {
-  createMotorcycleRig,
   createScooterRig,
   getContactShadowGeo,
   getContactShadowMat,
 } from './vehicleModels'
-import { getHumanArchetypes, getHumanMaterial } from './humanModels'
 import {
   computeDoorWorldPoint,
-  computeSeatedPose,
   getVehicleOccupantSpec,
-  selectOccupantArchetypeIndex,
 } from './src/modules/vehicleOccupants'
+import { GlbPassengerActor, GlbSeatedOccupant } from './src/components/GlbSeatedOccupant'
+import { getSeatedNpcDef } from './src/modules/npcCharacterLibrary'
 import {
   getLoadedMainCharacterTemplate,
   getVehicleDriverProfile,
@@ -51,6 +50,10 @@ import {
   type MainCharacterRig,
 } from './src/modules/mainCharacterRig'
 import { useExternalVehicleModel } from './src/modules/useExternalVehicleModel'
+import {
+  getExternalGarageWheelMounts,
+  useExternalGarageRig,
+} from './src/modules/externalGarageVehicles'
 import { soundEngine } from './audio'
 import { BUS_ROUTE_STOPS } from './worldTerrain'
 import { getKarnatakaSurfaceY, getNearestDistrict } from './karnatakaWorld'
@@ -106,6 +109,7 @@ import {
   type VehiclePhysicsBody,
 } from './src/modules/collisionPhysics'
 import { queueAiImpact, queueCrashSpark, recordDebugContact, trafficBus } from './src/modules/trafficBus'
+import { emitPoliceOffence } from './src/modules/policeWantedSystem'
 
 const _camTarget = new Vector3()
 const _lookTarget = new Vector3()
@@ -137,8 +141,6 @@ export type Job = JobId
 
 const GLB_NAME_MAP: Record<NonNullable<VehicleDef['glbKey']>, string> = {
   auto: 'Auto Rickshaw',
-  car_hatchback: 'Hatchback',
-  car_taxi: 'Taxi',
   modern: 'Modern Sedan',
   city: 'City Bus',
   sleeper: 'Sleeper Bus',
@@ -236,6 +238,7 @@ type Props = {
   vehicleDef: VehicleDef
   vehicleState: VehicleState
   spawnAt?: [number, number] | null
+  spawnYaw?: number | null
   weather?: Weather
   reflectionQuality?: ReflectionQuality
   ambientOcclusion?: boolean
@@ -270,7 +273,7 @@ type Props = {
   onOutskirts?: () => void
   onDamageChange?: (dmg: number) => void
   onJobComplete?: (job: Exclude<Job, 'Free'>, payout: number, fastBonus: boolean) => void
-  onExitVehicle?: (pos: [number, number]) => void
+  onExitVehicle?: (pos: [number, number], meta?: { vehPos: [number, number]; yaw: number }) => void
   collisionRealism?: CollisionRealism
   accidentDamage?: number
   onCollisionEvent?: (ev: {
@@ -298,6 +301,7 @@ export function Drive({
   vehicleDef,
   vehicleState,
   spawnAt = null,
+  spawnYaw = null,
   weather = 'clear',
   reflectionQuality = 'Medium',
   ambientOcclusion = true,
@@ -368,15 +372,7 @@ export function Drive({
   }, [])
 
   const glbFleet = useVehicleKit()
-  const motoRig = useMemo(
-    () =>
-      createMotorcycleRig(
-        vehicleState.paint === 'stock' ? vehicleDef.defaultColor : vehicleState.paint,
-        '#1e293b',
-        'Player Moto',
-      ),
-    [vehicleDef.defaultColor, vehicleState.paint],
-  )
+  const extGarage = useExternalGarageRig(vehicleDef.extGlbUrl, vehicleDef.length, vehicleDef.name)
   const scootRig = useMemo(
     () =>
       createScooterRig(
@@ -388,11 +384,11 @@ export function Drive({
   )
 
   const activeRig = useMemo(() => {
-    if (vehicleDef.customKey === 'motorcycle') return motoRig
+    if (vehicleDef.extGlbUrl && extGarage.rig) return extGarage.rig
     if (vehicleDef.customKey === 'scooter') return scootRig
     const targetName = GLB_NAME_MAP[vehicleDef.glbKey ?? 'auto']
     return glbFleet.find((r) => r.name === targetName) ?? glbFleet[0]
-  }, [vehicleDef, glbFleet, motoRig, scootRig])
+  }, [vehicleDef, extGarage.rig, glbFleet, scootRig])
 
   const bodyMat = useMemo(() => {
     const base = activeRig.bodyParts[0].mat.clone()
@@ -413,12 +409,12 @@ export function Drive({
         base.clearcoat = isWet ? 0.92 : 0.68
         base.clearcoatRoughness = isWet ? 0.08 : 0.18
       }
-      if (vehicleDef.glbKey && vehicleState.paint !== 'stock') {
+      if ((vehicleDef.glbKey || vehicleDef.extGlbUrl) && vehicleState.paint !== 'stock') {
         base.color = new Color(vehicleState.paint).lerp(new Color('#ffffff'), 0.28)
       }
     }
     return base
-  }, [activeRig, vehicleDef.glbKey, vehicleState.paint, weather, reflectionQuality])
+  }, [activeRig, vehicleDef.glbKey, vehicleDef.extGlbUrl, vehicleState.paint, weather, reflectionQuality])
 
   const shadowGeo = useMemo(() => getContactShadowGeo(), [])
   const shadowMat = useMemo(() => getContactShadowMat(), [])
@@ -489,17 +485,14 @@ export function Drive({
       }),
     [],
   )
-  const humanMat = useMemo(() => getHumanMaterial(), [])
-  const archetypes = useMemo(() => getHumanArchetypes(), [])
-  const archetypeRoles = useMemo(() => archetypes.map((a) => a.role), [archetypes])
   const extModel = useExternalVehicleModel(vehicleDef.id, vehicleDef)
   const useExtGlb = extModel.status === 'ready' && !!extModel.rig
   const camRig = extModel.cameraRig
   const camRigRef = useRef(camRig)
   camRigRef.current = camRig
   const baseOccSpec = useMemo(
-    () => getVehicleOccupantSpec(vehicleDef.name, vehicleDef.length, vehicleDef.width, vehicleDef.height),
-    [vehicleDef.name, vehicleDef.length, vehicleDef.width, vehicleDef.height],
+    () => getVehicleOccupantSpec(vehicleDef.name, vehicleDef.length, vehicleDef.width, vehicleDef.height, vehicleDef.id),
+    [vehicleDef.name, vehicleDef.length, vehicleDef.width, vehicleDef.height, vehicleDef.id],
   )
   const occSpec = useMemo(() => {
     const cfg = extModel.config
@@ -606,8 +599,13 @@ export function Drive({
   onExitVehicleRef.current = onExitVehicle
 
   const bakedMounts = useMemo(
-    () => (activeRig.wheels.length === 0 ? getBakedWheelMounts(vehicleDef.glbKey) : null),
-    [activeRig.wheels.length, vehicleDef.glbKey],
+    () =>
+      activeRig.wheels.length === 0
+        ? vehicleDef.extGlbUrl && extGarage.rig
+          ? getExternalGarageWheelMounts(vehicleDef)
+          : getBakedWheelMounts(vehicleDef.glbKey)
+        : null,
+    [activeRig.wheels.length, vehicleDef, extGarage.rig],
   )
 
   // Detailed procedural spinning wheels + non-spinning brake rotor/caliper assemblies for GLB cars with separate wheels
@@ -685,10 +683,11 @@ export function Drive({
     suspRef.current = createSuspensionState(wheelMounts, s.current.x, s.current.z, s.current.y)
   }, [wheelMounts])
   const paxRef = useRef<Group>(null)
-  const paxLeftArm = useRef<Mesh>(null)
-  const paxRightArm = useRef<Mesh>(null)
-  const paxLeftLeg = useRef<Mesh>(null)
-  const paxRightLeg = useRef<Mesh>(null)
+  const paxAnimRef = useRef<{ mode: 'hidden' | 'waiting' | 'walking'; phase: number; seed: number }>({
+    mode: 'hidden',
+    phase: 0,
+    seed: 1.7,
+  })
 
   const driverRef = useRef<Group>(null)
   const steerWheelRef = useRef<Mesh>(null)
@@ -707,17 +706,12 @@ export function Drive({
     }
   }, [mainCharReady, vehicleDef.id])
 
-  const seatedPaxRef = useRef<Group>(null)
-  const seatedPaxLArm = useRef<Mesh>(null)
-  const seatedPaxRArm = useRef<Mesh>(null)
-  const seatedPaxLLeg = useRef<Mesh>(null)
-  const seatedPaxRLeg = useRef<Mesh>(null)
-
-  const busPaxRefs = useRef<(Group | null)[]>([])
-  const busPaxLArms = useRef<(Mesh | null)[]>([])
-  const busPaxRArms = useRef<(Mesh | null)[]>([])
-  const busPaxLLegs = useRef<(Mesh | null)[]>([])
-  const busPaxRLegs = useRef<(Mesh | null)[]>([])
+  const seatedPaxVisRef = useRef<boolean>(false)
+  const busPaxVisRefs = useRef<Array<{ current: boolean }>>([])
+  const getBusPaxVisRef = (i: number) => {
+    if (!busPaxVisRefs.current[i]) busPaxVisRefs.current[i] = { current: false }
+    return busPaxVisRefs.current[i]
+  }
 
 
   const [step, setStep] = useState(0)
@@ -763,17 +757,18 @@ export function Drive({
   }, [externalJob])
 
   const legs = useMemo(() => buildMissionLegs(job, n), [job, n])
-  const passenger = useMemo(() => {
-    const idx = selectOccupantArchetypeIndex(occSpec.vehicleClass, 'passenger', archetypeRoles, n + 2)
-    return archetypes[idx] ?? archetypes[0]
-  }, [occSpec.vehicleClass, archetypeRoles, archetypes, n])
-  const busPaxArchs = useMemo(
+  // Same real GLB character is used across waiting -> boarding -> seated travel -> door exit!
+  const passengerNpcDef = useMemo(
+    () => getSeatedNpcDef(n + 2, vehicleDef.id === 'ext-police-car' || vehicleDef.id === 'ext-police-bike'),
+    [n, vehicleDef.id],
+  )
+  const passengerVariant = Math.abs(n + 1) % 3
+  const busPaxDefs = useMemo(
     () =>
-      occSpec.passengerSeats.map((_, idx) => {
-        const ai = selectOccupantArchetypeIndex(occSpec.vehicleClass, 'passenger', archetypeRoles, n * 7 + idx * 3 + 1)
-        return archetypes[ai] ?? archetypes[0]
-      }),
-    [occSpec.passengerSeats, occSpec.vehicleClass, archetypeRoles, archetypes, n],
+      occSpec.passengerSeats.map((_, idx) =>
+        getSeatedNpcDef(n * 7 + idx * 3 + 1, false),
+      ),
+    [occSpec.passengerSeats, n],
   )
   const hasObjective = !free || !!externalJob || !!manualDest
 
@@ -810,7 +805,7 @@ export function Drive({
     posX: spawnAt ? spawnAt[0] : 0,
     posY: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) : 0.055,
     posZ: spawnAt ? spawnAt[1] : 10,
-    yaw: 0,
+    yaw: spawnYaw ?? 0,
     slopePitch: 0,
     accelMs2: 0,
     suspHeave: 0,
@@ -859,7 +854,7 @@ export function Drive({
     x: spawnAt ? spawnAt[0] : 0,
     z: spawnAt ? spawnAt[1] : 10,
     y: spawnAt ? getKarnatakaSurfaceY(spawnAt[0], spawnAt[1]) : 0.055,
-    yaw: 0,
+    yaw: spawnYaw ?? 0,
     v: 0,
     pitch: 0,
     slopePitch: 0,
@@ -956,6 +951,7 @@ export function Drive({
         elevation: Math.max(0, Math.round(g.y)),
         text: free ? 'Free drive' : legs[Math.min(step, legs.length - 1)].text,
         me: [g.x, g.z],
+        heading: g.yaw,
         target: [tx, tz],
         path,
         fpp: g.cockpit,
@@ -990,9 +986,15 @@ export function Drive({
         world.disturbance = { kind: 'horn', x: g.x, z: g.z, until: clock.t + 2.4 }
       }
       if (c === 'KeyU' || c === 'EXIT_VEH') {
-        const ex = g.x + Math.cos(g.yaw) * (vehicleDef.width * 0.95 + 1.1)
-        const ez = g.z - Math.sin(g.yaw) * (vehicleDef.width * 0.95 + 1.1)
-        onExitVehicleRef.current?.([ex, ez])
+        // Safely stop vehicle and place player cleanly outside the correct door side
+        // (India RHD cars put driver door on local -X; bikes/autos exit cleanly to the left +X)
+        g.v = 0
+        g.yawRate = 0
+        const sideSign = vehicleDef.category === 'car' ? -1 : 1
+        const doorOff = vehicleDef.width * 0.58 + 0.95
+        const ex = g.x + Math.cos(g.yaw) * sideSign * doorOff
+        const ez = g.z - Math.sin(g.yaw) * sideSign * doorOff
+        onExitVehicleRef.current?.([ex, ez], { vehPos: [g.x, g.z], yaw: g.yaw })
       }
       if (c === 'KeyL') {
         setLights((v) => {
@@ -1657,6 +1659,9 @@ export function Drive({
           trafficBus.recentAccidentAt = c.elapsedTime
           trafficBus.recentAccidentPos = [res.contactX, res.contactZ]
           trafficBus.recentAccidentSeverity = Math.max(res.severityA, res.severityB)
+          if (isSerious) {
+            emitPoliceOffence('ram_vehicle', res.contactX, res.contactZ)
+          }
 
           onCollisionEvent?.({
             severity: Math.max(res.severityA, res.severityB),
@@ -2019,8 +2024,8 @@ export function Drive({
         const bonus = g.time - g.start < totalDist / 4.5 + 18 ? 40 : 0
         const baseFare = job === 'Bus' ? 140 : 40
         const pay = Math.max(
-          30,
-          Math.round((baseFare + totalDist * 1.45 + bonus) * vehicleDef.fareMultiplier - g.damage * 0.6),
+          30 * JOB_REWARD_MULTIPLIER,
+          Math.round((baseFare + totalDist * 1.45 + bonus) * vehicleDef.fareMultiplier * JOB_REWARD_MULTIPLIER - g.damage * 0.6),
         )
         g.exitingTimer = 1.4
         g.exitDur = 1.4
@@ -2272,34 +2277,11 @@ export function Drive({
       }
     }
 
-    if (seatedPaxRef.current) {
-      const seat = occSpec.passengerSeats[0]
-      // Stay visibly seated throughout transit AND never disappear while exiting until exit walker spawns!
-      const showSeated = alive && !!seat && hasBoardedSingle && g.boardingTimer <= 0 && g.exitingTimer <= 0
-      seatedPaxRef.current.visible = showSeated
-      if (showSeated && seat) {
-        const pp = computeSeatedPose(seat, c.elapsedTime, 2.7, steer.current, Math.abs(g.v), occSpec.isOpenTwoWheeler)
-        seatedPaxRef.current.position.set(seat.x, pp.originY, seat.z)
-        seatedPaxRef.current.rotation.set(pp.torsoPitch, pp.torsoYaw, pp.torsoRoll)
-        if (seatedPaxLArm.current) {
-          seatedPaxLArm.current.rotation.x = pp.leftArmX
-          seatedPaxLArm.current.rotation.z = pp.leftArmZ
-        }
-        if (seatedPaxRArm.current) {
-          seatedPaxRArm.current.rotation.x = pp.rightArmX
-          seatedPaxRArm.current.rotation.z = pp.rightArmZ
-        }
-        if (seatedPaxLLeg.current) {
-          seatedPaxLLeg.current.rotation.x = pp.leftLegX
-          seatedPaxLLeg.current.rotation.z = pp.leftLegZ
-        }
-        if (seatedPaxRLeg.current) {
-          seatedPaxRLeg.current.rotation.x = pp.rightLegX
-          seatedPaxRLeg.current.rotation.z = pp.rightLegZ
-        }
-      }
-    }
+    // Update real GLB seated passenger visibility (auto, bike pillion, car, taxi, van)
+    const seat0 = occSpec.passengerSeats[0]
+    seatedPaxVisRef.current = alive && !!seat0 && hasBoardedSingle && g.boardingTimer <= 0 && g.exitingTimer <= 0
 
+    // Update real GLB seated bus passengers in window seats
     if (isBusVeh) {
       const busActiveCount =
         alive && objectiveActive
@@ -2309,32 +2291,16 @@ export function Drive({
             )
           : 0
       for (let i = 0; i < occSpec.passengerSeats.length; i++) {
-        const grp = busPaxRefs.current[i]
-        if (!grp) continue
-        const show = i < busActiveCount
-        grp.visible = show
-        if (!show) continue
-        const seat = occSpec.passengerSeats[i]
-        const bp = computeSeatedPose(seat, c.elapsedTime, 1.3 + i * 2.1, steer.current, Math.abs(g.v), false)
-        grp.position.set(seat.x, bp.originY, seat.z)
-        grp.rotation.set(bp.torsoPitch, bp.torsoYaw, bp.torsoRoll)
-        const la = busPaxLArms.current[i]
-        const ra = busPaxRArms.current[i]
-        const ll = busPaxLLegs.current[i]
-        const rl = busPaxRLegs.current[i]
-        if (la) { la.rotation.x = bp.leftArmX; la.rotation.z = bp.leftArmZ }
-        if (ra) { ra.rotation.x = bp.rightArmX; ra.rotation.z = bp.rightArmZ }
-        if (ll) { ll.rotation.x = bp.leftLegX; ll.rotation.z = bp.leftLegZ }
-        if (rl) { rl.rotation.x = bp.rightLegX; rl.rotation.z = bp.rightLegZ }
+        getBusPaxVisRef(i).current = i < busActiveCount
       }
     }
 
-    // Realistic passenger walking animation: waiting at pickup curb -> walking into correct door -> exiting & walking away!
+    // Realistic real-GLB passenger flow: waiting/waving at pickup curb -> walking into door -> exiting & walking away!
     if (paxRef.current) {
       const doorSide = occSpec.passengerSeats[0]?.doorSide ?? 1
-      const showWaiting = !isDeliveryJob && objectiveActive && (ext ? ext.stage === 'to_pickup' : step === 0) && g.boardingTimer <= 0 && g.exitingTimer <= 0
-      const showBoarding = !isDeliveryJob && g.boardingTimer > 0 && alive
-      const showExiting = !isDeliveryJob && g.exitingTimer > 0
+      const showWaiting = !isDeliveryJob && !isBusVeh && objectiveActive && (ext ? ext.stage === 'to_pickup' : step === 0) && g.boardingTimer <= 0 && g.exitingTimer <= 0
+      const showBoarding = !isDeliveryJob && !isBusVeh && g.boardingTimer > 0 && alive && !!seat0
+      const showExiting = !isDeliveryJob && !isBusVeh && g.exitingTimer > 0 && !!seat0
       paxRef.current.visible = showWaiting || showBoarding || showExiting
       if (showExiting) {
         const prog = Math.min(1, Math.max(0, 1 - g.exitingTimer / Math.max(0.4, g.exitDur)))
@@ -2342,38 +2308,29 @@ export function Drive({
         const walkOut = prog * 2.9
         const cosE = Math.cos(g.exitYaw)
         const sinE = Math.sin(g.exitYaw)
-        const bob = Math.abs(Math.sin(prog * 14)) * 0.045
-        paxRef.current.position.set(ex + cosE * doorSide * walkOut, ey + 0.06 + bob, ez - sinE * doorSide * walkOut)
+        paxRef.current.position.set(ex + cosE * doorSide * walkOut, ey + 0.02, ez - sinE * doorSide * walkOut)
         paxRef.current.rotation.y = g.exitYaw + (doorSide > 0 ? Math.PI / 2 : -Math.PI / 2)
-        const swing = Math.sin(prog * 14) * 0.58
-        if (paxLeftArm.current) paxLeftArm.current.rotation.x = swing
-        if (paxRightArm.current) paxRightArm.current.rotation.x = -swing
-        if (paxLeftLeg.current) paxLeftLeg.current.rotation.x = -swing
-        if (paxRightLeg.current) paxRightLeg.current.rotation.x = swing
+        paxAnimRef.current.mode = 'walking'
+        paxAnimRef.current.phase = prog * 14
       } else if (showBoarding) {
         const prog = Math.min(1, Math.max(0, 1 - g.boardingTimer / Math.max(0.4, g.boardingDur)))
         const [dx, dy, dz] = computeDoorWorldPoint(g.x, g.y, g.z, g.yaw, vehicleDef.width, doorSide, 0)
         const walkIn = (1 - prog) * 2.5
         const cosY = Math.cos(g.yaw)
         const sinY = Math.sin(g.yaw)
-        const bob = Math.abs(Math.sin(prog * 14)) * 0.045
-        paxRef.current.position.set(dx + cosY * doorSide * walkIn, dy + 0.06 + bob, dz - sinY * doorSide * walkIn)
+        paxRef.current.position.set(dx + cosY * doorSide * walkIn, dy + 0.02, dz - sinY * doorSide * walkIn)
         paxRef.current.rotation.y = g.yaw + (doorSide > 0 ? -Math.PI / 2 : Math.PI / 2)
-        const swing = Math.sin(prog * 14) * 0.58
-        if (paxLeftArm.current) paxLeftArm.current.rotation.x = swing
-        if (paxRightArm.current) paxRightArm.current.rotation.x = -swing
-        if (paxLeftLeg.current) paxLeftLeg.current.rotation.x = -swing
-        if (paxRightLeg.current) paxRightLeg.current.rotation.x = swing
+        paxAnimRef.current.mode = 'walking'
+        paxAnimRef.current.phase = prog * 14
       } else if (showWaiting) {
         const ty = getKarnatakaSurfaceY(tx, tz)
-        const shift = Math.sin(c.elapsedTime * 1.4) * 0.25
-        paxRef.current.position.set(tx + 2.8 + shift, ty + 0.14, tz)
+        const shift = Math.sin(c.elapsedTime * 1.4) * 0.22
+        paxRef.current.position.set(tx + 2.8 + shift, ty + 0.02, tz)
         paxRef.current.rotation.y = Math.atan2(g.x - tx, g.z - tz)
-        const wave = Math.sin(c.elapsedTime * 5.2) * 0.48
-        if (paxRightArm.current) paxRightArm.current.rotation.x = -2.15 + wave
-        if (paxLeftArm.current) paxLeftArm.current.rotation.x = 0.08
-        if (paxLeftLeg.current) paxLeftLeg.current.rotation.x = 0
-        if (paxRightLeg.current) paxRightLeg.current.rotation.x = 0
+        paxAnimRef.current.mode = 'waiting'
+        paxAnimRef.current.phase = c.elapsedTime
+      } else {
+        paxAnimRef.current.mode = 'hidden'
       }
     }
 
@@ -2995,65 +2952,32 @@ export function Drive({
         )}
         {/* Permanent real 65-bone GLB main character seated cleanly per vehicle profile */}
         <group ref={driverRef} visible={vehicleState.damage < 100} />
-        {/* Visible Seated Job Passenger (auto, bike pillion, car, taxi, van) */}
+        {/* Visible Seated Real GLB Job Passenger (auto, bike pillion, car, taxi, SUV) */}
         {vehicleDef.category !== 'bus' && occSpec.passengerSeats[0] && (
-          <group ref={seatedPaxRef} scale={occSpec.passengerSeats[0].scale} visible={false}>
-            <mesh geometry={passenger.bodyGeo} material={humanMat} castShadow />
-            <mesh ref={seatedPaxLArm} geometry={passenger.leftArmGeo} material={humanMat} position={[-0.22, 1.24, 0]} />
-            <mesh ref={seatedPaxRArm} geometry={passenger.rightArmGeo} material={humanMat} position={[0.22, 1.24, 0]} />
-            <mesh ref={seatedPaxLLeg} geometry={passenger.leftLegGeo} material={humanMat} position={[-0.1, 0.72, 0]} />
-            <mesh ref={seatedPaxRLeg} geometry={passenger.rightLegGeo} material={humanMat} position={[0.1, 0.72, 0]} />
-          </group>
+          <GlbSeatedOccupant
+            seat={occSpec.passengerSeats[0]}
+            seed={n + 2}
+            isBike={occSpec.isOpenTwoWheeler}
+            npcDefOverride={passengerNpcDef}
+            variantIndex={passengerVariant}
+            visible={false}
+            visibleRef={seatedPaxVisRef}
+          />
         )}
-        {/* Multiple Seated Bus Passengers in real window seats */}
+        {/* Multiple Seated Real GLB Bus Passengers in calibrated window seats */}
         {vehicleDef.category === 'bus' &&
-          occSpec.passengerSeats.map((seat, i) => {
-            const arch = busPaxArchs[i] ?? passenger
-            return (
-              <group
-                key={'bpax-' + seat.id}
-                ref={(el) => {
-                  busPaxRefs.current[i] = el
-                }}
-                scale={seat.scale}
-                visible={false}
-              >
-                <mesh geometry={arch.bodyGeo} material={humanMat} />
-                <mesh
-                  ref={(el) => {
-                    busPaxLArms.current[i] = el
-                  }}
-                  geometry={arch.leftArmGeo}
-                  material={humanMat}
-                  position={[-0.22, 1.24, 0]}
-                />
-                <mesh
-                  ref={(el) => {
-                    busPaxRArms.current[i] = el
-                  }}
-                  geometry={arch.rightArmGeo}
-                  material={humanMat}
-                  position={[0.22, 1.24, 0]}
-                />
-                <mesh
-                  ref={(el) => {
-                    busPaxLLegs.current[i] = el
-                  }}
-                  geometry={arch.leftLegGeo}
-                  material={humanMat}
-                  position={[-0.1, 0.72, 0]}
-                />
-                <mesh
-                  ref={(el) => {
-                    busPaxRLegs.current[i] = el
-                  }}
-                  geometry={arch.rightLegGeo}
-                  material={humanMat}
-                  position={[0.1, 0.72, 0]}
-                />
-              </group>
-            )
-          })}
+          occSpec.passengerSeats.map((seat, i) => (
+            <GlbSeatedOccupant
+              key={'bpax-' + seat.id}
+              seat={seat}
+              seed={1.3 + i * 2.1 + n}
+              isBike={false}
+              npcDefOverride={busPaxDefs[i]}
+              variantIndex={(n + i) % 3}
+              visible={false}
+              visibleRef={getBusPaxVisRef(i)}
+            />
+          ))}
         {/* Procedural Visual Damage: crumpled bumpers, side scrapes, cracked windshield & hood smoke */}
         <VehicleDamageOverlay vehicleDef={vehicleDef} damageRef={damageZonesRef} />
         {/* Player Vehicle Livery: stripes, two-tone decals & taxi/delivery/bus roof sign */}
@@ -3109,14 +3033,14 @@ export function Drive({
 
       {/* Road-surface route ribbon, floating arrow, and duplicate cylinder beacon removed for clean driving view */}
 
-      {/* Realistic Animated Passenger (waving on pickup / walking out on drop-off) */}
-      <group ref={paxRef} scale={passenger.scale} visible={hasObjective && (externalJob ? externalJob.stage === 'to_pickup' : step === 0)}>
-        <mesh geometry={passenger.bodyGeo} material={humanMat} castShadow />
-        <mesh ref={paxLeftArm} geometry={passenger.leftArmGeo} material={humanMat} position={[-0.22, 1.24, 0]} />
-        <mesh ref={paxRightArm} geometry={passenger.rightArmGeo} material={humanMat} position={[0.22, 1.24, 0]} />
-        <mesh ref={paxLeftLeg} geometry={passenger.leftLegGeo} material={humanMat} position={[-0.1, 0.72, 0]} />
-        <mesh ref={paxRightLeg} geometry={passenger.rightLegGeo} material={humanMat} position={[0.1, 0.72, 0]} />
-      </group>
+      {/* Real GLB Animated Passenger (waiting/waving on pickup -> boarding -> exiting) */}
+      <GlbPassengerActor
+        npcDef={passengerNpcDef}
+        scale={occSpec.passengerSeats[0]?.scale ?? 0.92}
+        variantIndex={passengerVariant}
+        groupRef={paxRef}
+        animRef={paxAnimRef}
+      />
 
       {/* Dynamic Water Splash & Expanding Ripple Rings */}
       <WaterSplashFX stateRef={splashRef} />

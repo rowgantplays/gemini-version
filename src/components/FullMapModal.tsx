@@ -7,6 +7,7 @@ import {
 } from '../modules/bengaluruOsm'
 import { osmWorld } from '../modules/osmWorldState'
 import { snapToOsmRoad } from '../modules/bengaluruRoadGraph'
+import { BENGALURU_HOSPITALS, BENGALURU_POLICE_STATIONS } from '../modules/safeSpawn'
 
 export type MapPoint = [number, number]
 
@@ -366,6 +367,48 @@ export function FullMapModal({
                 style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: strokeUnit * 1.4 }}
               >
                 {lm.name.split('/')[0].trim()}
+              </text>
+            </g>
+          ))}
+
+          {/* Authentic OSM Police Stations (blue P) */}
+          {BENGALURU_POLICE_STATIONS.map((ps) => (
+            <g key={ps.id} transform={`translate(${ps.x}, ${ps.z})`}>
+              <circle cx={0} cy={0} r={strokeUnit * 3.3} fill="#1d4ed8" stroke="#eff6ff" strokeWidth={strokeUnit * 0.8} />
+              <text x={0} y={strokeUnit * 1.6} fill="#ffffff" fontSize={strokeUnit * 4.4} fontWeight="900" textAnchor="middle">
+                P
+              </text>
+              <text
+                x={0}
+                y={strokeUnit * 7.2}
+                fill="#93c5fd"
+                fontSize={strokeUnit * 4.2}
+                fontWeight="bold"
+                textAnchor="middle"
+                style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: strokeUnit * 1.2 }}
+              >
+                {ps.name}
+              </text>
+            </g>
+          ))}
+
+          {/* Authentic OSM Hospitals (red H) */}
+          {BENGALURU_HOSPITALS.map((h) => (
+            <g key={h.id} transform={`translate(${h.x}, ${h.z})`}>
+              <circle cx={0} cy={0} r={strokeUnit * 3.5} fill="#dc2626" stroke="#fef2f2" strokeWidth={strokeUnit * 0.8} />
+              <text x={0} y={strokeUnit * 1.6} fill="#ffffff" fontSize={strokeUnit * 4.5} fontWeight="900" textAnchor="middle">
+                H
+              </text>
+              <text
+                x={0}
+                y={strokeUnit * 7.4}
+                fill="#fca5a5"
+                fontSize={strokeUnit * 4.2}
+                fontWeight="bold"
+                textAnchor="middle"
+                style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: strokeUnit * 1.2 }}
+              >
+                {h.name}
               </text>
             </g>
           ))}

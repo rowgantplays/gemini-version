@@ -33,21 +33,22 @@ export function problem(plot: Plot, type: number, built: Built): string | null {
     return 'Factories are allowed only in Whitefield and Electronic City.'
   return null
 }
-export function blocked(x: number, z: number, built: Built, owned: string[] = []) {
+export function blocked(x: number, z: number, built: Built, owned: string[] = [], radius = 0.95) {
   if (osmWorld.isReady()) {
     if (Math.abs(x) > WORLD_HALF_W - 12 || Math.abs(z) > WORLD_HALF_D - 12) return true
-    return osmWorld.isBlocked(x, z, 0.95)
+    return osmWorld.isBlocked(x, z, radius)
   }
   const inside =
     (Math.abs(x) <= 1360 && Math.abs(z) <= 1360) ||
     (!world.starterTownMode && ZONES.some(a => owned.includes(a.id) && Math.abs(x - a.x) <= a.w / 2 + 3 && Math.abs(z - a.z) <= a.d / 2 + 3))
   if (!inside) return true
+  const rCheck = Math.min(0.95, Math.max(0.25, radius * 0.45))
   // Primary path: single authoritative synchronized collider registry (zero ghost walls, exact footprints!)
   if (colliderRegistry.isSynced()) {
-    return colliderRegistry.testPointBlocked(x, z, 0.4)
+    return colliderRegistry.testPointBlocked(x, z, rCheck)
   }
   // Safe fallback before initial sync (still respects emptyCityMode / starterTownMode!)
-  const hit = (bx: number, bz: number, w: number, d: number) => Math.abs(x - bx) < w / 2 + 0.4 && Math.abs(z - bz) < d / 2 + 0.4
+  const hit = (bx: number, bz: number, w: number, d: number) => Math.abs(x - bx) < w / 2 + rCheck && Math.abs(z - bz) < d / 2 + rCheck
   const hideStatic = world.emptyCityMode || world.starterTownMode
   return (
     (!hideStatic && owned.some(id => zoneData(id).homes.some(h => !world.cleared.has(`${h.x},${h.z}`) && hit(h.x, h.z, 5, 5)))) ||

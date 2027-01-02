@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Hud } from './drive'
+import {
+  type CustomControlsLayout,
+  getControlBaseDimensions,
+  isControlVisible,
+  resolveControlPlacement,
+  useViewportSize,
+} from './src/modules/customControlsLayout'
 
 export type SteeringMode = 'buttons' | 'wheel' | 'gyro'
 
@@ -36,7 +43,13 @@ interface TouchControlsProps {
   onTrigger: (code: string) => void
   onConfigChange?: (next: ControlConfig) => void
   onOpenPhone?: () => void
+  onOpenMap?: () => void
+  onOpenJobs?: () => void
+  onOpenSettings?: () => void
   phoneAlert?: boolean
+  vehicleLayout?: CustomControlsLayout['vehicle']
+  hudLayout?: CustomControlsLayout['hud']
+  vpSize?: { w: number; h: number }
 }
 
 /** Multi-touch safe hold button supporting simultaneous thumbs without losing capture. */
@@ -378,27 +391,25 @@ export function MobileDrivingControls({
   onTrigger,
   onConfigChange,
   onOpenPhone,
+  onOpenMap,
+  onOpenJobs,
+  onOpenSettings,
   phoneAlert,
+  vehicleLayout,
+  hudLayout,
+  vpSize: vpSizeProp,
 }: TouchControlsProps) {
-  const [vpWidth, setVpWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1024))
-  useEffect(() => {
-    const onResize = () => setVpWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+  const hookVp = useViewportSize()
+  const vp = vpSizeProp ?? hookVp
+  const vpWidth = vp.w
+  const vpHeight = vp.h
 
-  // Mobile-only (<640px) sizing so portrait phones fit cleanly with zero overlap; tablet & desktop stay 100% unchanged!
+  // Mobile-only (<640px) sizing so portrait phones fit cleanly with zero overlap; tablet & desktop stay crisp!
   const isPhone = vpWidth < 640
-  const unit = isPhone
-    ? Math.max(44, Math.min(Math.round(52 * config.scale), Math.round((vpWidth - 28) * 0.14)))
-    : Math.round(62 * config.scale)
   const wheelSize = isPhone
     ? Math.min(Math.round(112 * config.scale), Math.round(vpWidth * 0.31))
     : Math.round(142 * config.scale)
-  const gap = isPhone ? Math.max(6, Math.round(7 * config.scale)) : Math.round(10 * config.scale)
-  const arrowSize = isPhone ? Math.round(unit * 1.04) : Math.round(unit * 1.24)
-  const edgePx = isPhone ? Math.min(config.edgeOffset, 8) : config.edgeOffset
-  const bottomPx = isPhone ? Math.max(config.bottomOffset, 20) : config.bottomOffset
+  const gap = isPhone ? 6 : 8
 
   // Live Gyroscope Steering State (gracefully falls back to touch buttons if unsupported)
   const [gyroAvailable, setGyroAvailable] = useState(true)
@@ -419,7 +430,6 @@ export function MobileDrivingControls({
 
     let gotSample = false
     const onOrientation = (e: DeviceOrientationEvent) => {
-      // In landscape mode, beta reflects left-right steering tilt; fall back to gamma in portrait
       const isLandscape = window.innerWidth >= window.innerHeight
       const angle = (screen.orientation?.angle ?? 0) as number
       let raw = isLandscape ? (e.beta ?? 0) : (e.gamma ?? 0)
@@ -470,9 +480,35 @@ export function MobileDrivingControls({
     steerWheel.current = 0
   }
 
+  // Helper to resolve exact shared placement for any vehicle/HUD button
+  const vl = vehicleLayout
+  const steerDims = getControlBaseDimensions('steer', vpWidth, vpHeight)
+  const steerArrowSize = Math.max(40, Math.floor((steerDims.w - gap) * 0.5))
+  const steerRes = vl?.steer ? resolveControlPlacement(vl.steer, vpWidth, vpHeight, { baseW: steerDims.w, baseH: steerDims.h }) : null
+  const gasRes = vl?.gas ? resolveControlPlacement(vl.gas, vpWidth, vpHeight) : null
+  const brakeRes = vl?.brake ? resolveControlPlacement(vl.brake, vpWidth, vpHeight) : null
+  const handbrakeRes = vl?.handbrake ? resolveControlPlacement(vl.handbrake, vpWidth, vpHeight) : null
+  const hornRes = vl?.horn ? resolveControlPlacement(vl.horn, vpWidth, vpHeight) : null
+  const cameraRes = vl?.camera ? resolveControlPlacement(vl.camera, vpWidth, vpHeight) : null
+  const exitRes = vl?.exit ? resolveControlPlacement(vl.exit, vpWidth, vpHeight) : null
+  const phoneRes = vl?.phone ? resolveControlPlacement(vl.phone, vpWidth, vpHeight) : null
+  const mapRes = vl?.map ? resolveControlPlacement(vl.map, vpWidth, vpHeight) : null
+  const jobsRes = vl?.jobs ? resolveControlPlacement(vl.jobs, vpWidth, vpHeight) : null
+  const pauseRes = vl?.pause ? resolveControlPlacement(vl.pause, vpWidth, vpHeight) : null
+  const settingsRes = hudLayout?.settings ? resolveControlPlacement(hudLayout.settings, vpWidth, vpHeight) : null
+
+  const cycleCameraMode = () => {
+    if (hud?.fpp) onTrigger(hud?.vehicleName === 'AUTO 2' ? 'CAM_PAX' : 'CAM_TPP')
+    else if (hud?.pax) onTrigger('CAM_TPP')
+    else if (!hud?.cinematic) onTrigger('CAM_CINE')
+    else onTrigger('CAM_FPP')
+  }
+
+  const camLabel = hud?.fpp ? 'FPP' : hud?.pax ? 'PAX' : hud?.cinematic ? 'CIN' : 'TPP'
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 select-none overflow-hidden">
-      {/* Top Bar */}
+      {/* Compact Top Status & Secondary Quick Toggles Bar (non-overlapping with repositioned layout buttons) */}
       <div
         className="pointer-events-auto fixed left-2 right-2 top-1.5 sm:top-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2"
         style={{
@@ -482,7 +518,7 @@ export function MobileDrivingControls({
         }}
       >
         {/* Minimal mission, gear & speedometer HUD */}
-        <div className="flex w-full sm:w-auto items-center gap-2 rounded-xl border border-white/20 bg-black/60 sm:bg-black/55 px-2 sm:px-2.5 py-1 sm:py-1.5 text-white shadow overflow-hidden">
+        <div className="flex w-full sm:w-auto max-w-full sm:max-w-[54vw] items-center gap-2 rounded-xl border border-white/20 bg-black/60 sm:bg-black/55 px-2 sm:px-2.5 py-1 sm:py-1.5 text-white shadow overflow-hidden">
           <div className="shrink-0 text-center leading-none">
             <span className="text-base sm:text-lg font-black text-amber-400">{hud?.speed ?? 0}</span>
             <span className="ml-0.5 text-[8px] sm:text-[9px] font-semibold uppercase opacity-80">km/h</span>
@@ -536,38 +572,11 @@ export function MobileDrivingControls({
           </div>
         </div>
 
-        {/* Camera / Lights / Indicators / Phone / Exit / Audio / Gyro quick toggle / Pause */}
+        {/* Auxiliary vehicle switches (Lights, Indicators, Audio, Steering mode, Reset View) */}
         <div
-          className="flex w-full sm:w-auto flex-nowrap items-center gap-1 overflow-x-auto sm:overflow-visible pb-0.5 sm:pb-0"
+          className="flex flex-nowrap items-center gap-1 overflow-x-auto sm:overflow-visible pb-0.5 sm:pb-0 sm:mt-8"
           style={{ opacity: Math.max(0.75, config.opacity), scrollbarWidth: 'none' }}
         >
-          <ActionChip onClick={() => onTrigger('EXIT_VEH')} label="Exit vehicle to walk">
-            🚶
-          </ActionChip>
-          {onOpenPhone && (
-            <div className="relative">
-              <ActionChip active={!!phoneAlert} onClick={onOpenPhone} label="Open smartphone jobs">
-                📱
-              </ActionChip>
-              {phoneAlert && (
-                <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500 ring-2 ring-black" />
-              )}
-            </div>
-          )}
-          <ActionChip active={!!hud?.fpp} onClick={() => onTrigger('CAM_FPP')} label="FPP camera">
-            FPP
-          </ActionChip>
-          {hud?.vehicleName === 'AUTO 2' && (
-            <ActionChip active={!!hud?.pax} onClick={() => onTrigger('CAM_PAX')} label="Passenger FPP camera">
-              PAX
-            </ActionChip>
-          )}
-          <ActionChip active={!hud?.fpp && !hud?.pax && !hud?.cinematic} onClick={() => onTrigger('CAM_TPP')} label="Third-person camera">
-            TPP
-          </ActionChip>
-          <ActionChip active={!!hud?.cinematic} onClick={() => onTrigger('CAM_CINE')} label="Cinematic camera">
-            CIN
-          </ActionChip>
           <ActionChip onClick={() => onTrigger('CAM_RESET')} label="Reset camera view">
             360°
           </ActionChip>
@@ -602,150 +611,316 @@ export function MobileDrivingControls({
           <ActionChip active={!muted} onClick={onToggleMute} label={muted ? 'Unmute audio' : 'Mute audio'}>
             {muted ? '🔇' : '🔊'}
           </ActionChip>
-          <ActionChip onClick={onPause} label="Pause menu">
-            ❚❚
-          </ActionChip>
+          {!settingsRes && onOpenSettings && (
+            <ActionChip onClick={onOpenSettings} label="Settings and Edit Controls">
+              ⚙
+            </ActionChip>
+          )}
         </div>
       </div>
 
       {/* Status message banner */}
       {hud?.message && (
         <div
-          className="pointer-events-none fixed left-1/2 top-[186px] sm:top-16 max-w-[90vw] -translate-x-1/2 truncate rounded-lg bg-black/75 px-3 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-300"
+          className="pointer-events-none fixed left-1/2 top-[156px] sm:top-16 max-w-[90vw] -translate-x-1/2 truncate rounded-lg bg-black/75 px-3 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-300"
           style={{ marginTop: 'env(safe-area-inset-top)' }}
         >
           {hud.message}
         </div>
       )}
 
-      {/* Note: True 3D driver-seat cockpit (steering wheel, animated hands, live gauges, GPS screen, wipers & real reflected mirrors) is rendered in Three.js via FppCockpit.tsx */}
+      {/* === INDEPENDENTLY POSITIONED SHARED-LAYOUT VEHICLE CONTROLS === */}
 
-      {/* LEFT SIDE: Steering Buttons OR Virtual Wheel OR Gyroscope Indicator (+ fallback buttons) */}
-      <div
-        className="pointer-events-auto fixed flex flex-col items-start"
-        style={{
-          left: `calc(${edgePx}px + env(safe-area-inset-left))`,
-          bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
-          gap: 8,
-          opacity: config.opacity,
-        }}
-      >
-        {config.steeringMode === 'gyro' && (
-          <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2 max-w-[104px] sm:max-w-none rounded-xl border border-amber-400/50 bg-black/60 sm:bg-black/55 px-2 sm:px-2.5 py-1.5 text-center sm:text-left text-white shadow">
-            <svg viewBox="0 0 36 24" className="h-4 w-6 sm:h-5 sm:w-7 shrink-0 transition-transform duration-75" style={{ transform: `rotate(${gyroDeg}deg)` }}>
-              <rect x="2" y="4" width="32" height="16" rx="4" fill="none" stroke="#fbbf24" strokeWidth="2.5" />
-              <line x1="18" y1="8" x2="18" y2="16" stroke="#22d3ee" strokeWidth="2" />
-            </svg>
-            <div className="text-[9px] sm:text-[10px] leading-tight">
-              <div className="font-bold text-amber-300">{gyroAvailable ? (isPhone ? 'Gyro On' : 'Gyro Active') : 'No Gyro'}</div>
-              <button type="button" onClick={calibrateGyro} className="underline opacity-90">
-                {isPhone ? 'Calibrate' : 'Calibrate Center'}
+      {/* Jobs */}
+      {jobsRes && isControlVisible(vl?.jobs) && onOpenJobs && (
+        <button
+          type="button"
+          aria-label="Open Jobs"
+          data-hud-control="jobs"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenJobs()
+          }}
+          style={{ ...jobsRes.style, width: jobsRes.width, height: jobsRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-amber-300/60 bg-amber-950/85 text-[10px] font-black text-amber-200 shadow-lg active:scale-95"
+        >
+          Jobs
+        </button>
+      )}
+
+      {/* Map */}
+      {mapRes && isControlVisible(vl?.map) && onOpenMap && (
+        <button
+          type="button"
+          aria-label="Open Map"
+          data-hud-control="map"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenMap()
+          }}
+          style={{ ...mapRes.style, width: mapRes.width, height: mapRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-sky-300/60 bg-sky-950/85 text-[10px] font-black text-sky-100 shadow-lg active:scale-95"
+        >
+          Map
+        </button>
+      )}
+
+      {/* Settings (Gear Icon -> Settings -> Edit Controls) */}
+      {settingsRes && isControlVisible(hudLayout?.settings) && onOpenSettings && (
+        <button
+          type="button"
+          aria-label="Settings and Edit Controls"
+          data-hud-control="settings"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenSettings()
+          }}
+          style={{ ...settingsRes.style, width: settingsRes.width, height: settingsRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-white/30 bg-black/65 text-xs font-bold text-white shadow-lg active:scale-95"
+          title="Settings & Edit Controls"
+        >
+          ⚙
+        </button>
+      )}
+
+      {/* Phone */}
+      {phoneRes && isControlVisible(vl?.phone) && onOpenPhone && (
+        <button
+          type="button"
+          aria-label="Open smartphone jobs"
+          data-hud-control="phone"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenPhone()
+          }}
+          style={{ ...phoneRes.style, width: phoneRes.width, height: phoneRes.height }}
+          className={`pointer-events-auto z-30 flex items-center justify-center rounded-xl border text-xs font-bold shadow-lg active:scale-95 ${
+            phoneAlert
+              ? 'border-amber-300 bg-amber-400 text-black'
+              : 'border-emerald-300/60 bg-emerald-950/85 text-white'
+          }`}
+        >
+          <span>📱</span>
+          {phoneAlert && (
+            <span className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500 ring-2 ring-black" />
+          )}
+        </button>
+      )}
+
+      {/* Pause */}
+      {pauseRes && isControlVisible(vl?.pause) && (
+        <button
+          type="button"
+          aria-label="Pause menu"
+          data-hud-control="pause"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onPause()
+          }}
+          style={{ ...pauseRes.style, width: pauseRes.width, height: pauseRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-white/35 bg-black/65 text-xs font-black text-white shadow-lg active:scale-95"
+        >
+          ❚❚
+        </button>
+      )}
+
+      {/* Camera Mode Cycle */}
+      {cameraRes && isControlVisible(vl?.camera) && (
+        <button
+          type="button"
+          aria-label="Cycle Camera View"
+          data-hud-control="camera"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            cycleCameraMode()
+          }}
+          style={{ ...cameraRes.style, width: cameraRes.width, height: cameraRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-indigo-300/70 bg-indigo-950/85 text-[10px] font-black text-indigo-100 shadow-lg active:scale-95"
+        >
+          🎥 {camLabel}
+        </button>
+      )}
+
+      {/* Exit Vehicle */}
+      {exitRes && isControlVisible(vl?.exit) && (
+        <button
+          type="button"
+          aria-label="Exit vehicle to walk"
+          data-hud-control="exit"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onTrigger('EXIT_VEH')
+          }}
+          style={{ ...exitRes.style, width: exitRes.width, height: exitRes.height }}
+          className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-rose-300/70 bg-rose-950/85 text-[10px] font-black text-rose-100 shadow-lg active:scale-95"
+        >
+          🚶 Exit
+        </button>
+      )}
+
+      {/* Steering Control (Buttons / Wheel / Gyro indicator) */}
+      {isControlVisible(vl?.steer) && (
+        <div
+          data-hud-control="steer"
+          className="pointer-events-auto z-30 flex flex-col items-center justify-center gap-1"
+          style={
+            steerRes
+              ? { ...steerRes.style, width: steerRes.width, height: steerRes.height }
+              : {
+                  position: 'fixed',
+                  left: `calc(${config.edgeOffset}px + env(safe-area-inset-left))`,
+                  bottom: `calc(${config.bottomOffset}px + env(safe-area-inset-bottom))`,
+                  opacity: config.opacity,
+                }
+          }
+        >
+          {config.steeringMode === 'gyro' && (
+            <div className="mb-1 flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-black/70 px-2 py-1 text-white shadow">
+              <svg viewBox="0 0 36 24" className="h-4 w-6 shrink-0 transition-transform duration-75" style={{ transform: `rotate(${gyroDeg}deg)` }}>
+                <rect x="2" y="4" width="32" height="16" rx="4" fill="none" stroke="#fbbf24" strokeWidth="2.5" />
+                <line x1="18" y1="8" x2="18" y2="16" stroke="#22d3ee" strokeWidth="2" />
+              </svg>
+              <button type="button" onClick={calibrateGyro} className="text-[9px] font-bold text-amber-300 underline">
+                {gyroAvailable ? 'Cal' : 'No Gyro'}
               </button>
             </div>
-          </div>
-        )}
-
-        <div className="flex items-end" style={{ gap }}>
-          {config.steeringMode === 'wheel' ? (
-            <VirtualSteeringWheel
-              steerWheel={steerWheel}
-              size={wheelSize}
-              opacity={config.opacity}
-              sensitivity={config.steeringSensitivity ?? 1.0}
-            />
-          ) : (
-            (config.steeringMode === 'buttons' || !gyroAvailable) && (
-              <>
-                <SteeringArrowButton
-                  dir="left"
-                  steerWheel={steerWheel}
-                  sensitivity={config.steeringSensitivity ?? 1.0}
-                  size={arrowSize}
-                  label="Steer Left"
-                />
-                <SteeringArrowButton
-                  dir="right"
-                  steerWheel={steerWheel}
-                  sensitivity={config.steeringSensitivity ?? 1.0}
-                  size={arrowSize}
-                  label="Steer Right"
-                />
-              </>
-            )
           )}
+
+          <div className="flex items-center justify-center" style={{ gap }}>
+            {config.steeringMode === 'wheel' ? (
+              <VirtualSteeringWheel
+                steerWheel={steerWheel}
+                size={wheelSize}
+                opacity={1}
+                sensitivity={config.steeringSensitivity ?? 1.0}
+              />
+            ) : (
+              (config.steeringMode === 'buttons' || !gyroAvailable) && (
+                <>
+                  <SteeringArrowButton
+                    dir="left"
+                    steerWheel={steerWheel}
+                    sensitivity={config.steeringSensitivity ?? 1.0}
+                    size={steerArrowSize}
+                    label="Steer Left"
+                  />
+                  <SteeringArrowButton
+                    dir="right"
+                    steerWheel={steerWheel}
+                    sensitivity={config.steeringSensitivity ?? 1.0}
+                    size={steerArrowSize}
+                    label="Steer Right"
+                  />
+                </>
+              )
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* RIGHT SIDE: Accelerator, Brake, Reverse, Handbrake, Horn */}
-      <div
-        className="pointer-events-auto fixed flex flex-col items-end"
-        style={{
-          right: `calc(${edgePx}px + env(safe-area-inset-right))`,
-          bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
-          gap,
-          opacity: config.opacity,
-        }}
-      >
-        <div className="flex items-center" style={{ gap }}>
-          <button
-            type="button"
-            aria-label="Horn"
-            onPointerDown={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              onTrigger('KeyH')
-            }}
-            onContextMenu={(e) => e.preventDefault()}
-            className="touch-control flex flex-col items-center justify-center rounded-full border border-amber-300/60 bg-black/45 text-amber-300 shadow-lg active:scale-95 active:bg-amber-400 active:text-black"
-            style={{ width: unit * 0.88, height: unit * 0.88 }}
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.1">
-              <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-              <path d="M18.5 5.5a9 9 0 0 1 0 13" />
-            </svg>
-            <span className="text-[8px] font-bold uppercase">Horn</span>
-          </button>
+      {/* Horn */}
+      {isControlVisible(vl?.horn) && (
+        <button
+          type="button"
+          aria-label="Horn"
+          data-hud-control="horn"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onTrigger('KeyH')
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          className="pointer-events-auto touch-control z-30 flex flex-col items-center justify-center rounded-full border border-amber-300/60 bg-black/55 text-amber-300 shadow-lg active:scale-95 active:bg-amber-400 active:text-black"
+          style={
+            hornRes
+              ? { ...hornRes.style, width: hornRes.width, height: hornRes.height }
+              : { position: 'fixed', right: 120, bottom: 112, width: 50, height: 50, opacity: config.opacity }
+          }
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4 sm:h-5 sm:w-5" fill="none" stroke="currentColor" strokeWidth="2.1">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          </svg>
+          <span className="text-[7px] font-bold uppercase">Horn</span>
+        </button>
+      )}
 
+      {/* Handbrake */}
+      {isControlVisible(vl?.handbrake) && (
+        <div
+          data-hud-control="handbrake"
+          className="pointer-events-auto z-30"
+          style={
+            handbrakeRes
+              ? { ...handbrakeRes.style, width: handbrakeRes.width, height: handbrakeRes.height }
+              : { position: 'fixed', right: 32, bottom: 120, width: 56, height: 56, opacity: config.opacity }
+          }
+        >
           <HoldPad
             code="Space"
             keys={keys}
             label="P"
             sublabel="Handbrake"
-            className="rounded-full border-red-400/60 bg-black/50 text-red-300 shadow-lg"
-            style={{ width: unit * 0.94, height: unit * 0.94 }}
+            className="h-full w-full rounded-full border-red-400/70 bg-black/60 text-red-300 shadow-lg"
           />
         </div>
+      )}
 
-        <div className="flex items-end" style={{ gap }}>
+      {/* Brake + Reverse Pair */}
+      {isControlVisible(vl?.brake) && (
+        <div
+          data-hud-control="brake"
+          className="pointer-events-auto z-30 flex items-stretch gap-1.5"
+          style={
+            brakeRes
+              ? { ...brakeRes.style, width: brakeRes.width, height: brakeRes.height }
+              : { position: 'fixed', right: 120, bottom: 24, width: 124, height: 64, opacity: config.opacity }
+          }
+        >
           <HoldPad
             code="KeyS"
             keys={keys}
             label="R"
-            sublabel="Reverse"
-            className="border-sky-300/50 bg-black/45 text-sky-200 shadow-lg"
-            style={{ width: unit * 0.95, height: unit * 0.98 }}
+            sublabel="Rev"
+            className="h-full flex-1 border-sky-300/60 bg-black/55 text-sky-200 shadow-lg"
           />
-
           <HoldPad
             code="Brake"
             keys={keys}
             label="■"
             sublabel="Brake"
-            className="border-rose-400/65 bg-rose-950/60 text-rose-100 shadow-lg"
-            style={{ width: unit * 1.05, height: unit * 1.12 }}
+            className="h-full flex-[1.2] border-rose-400/75 bg-rose-950/70 text-rose-100 shadow-lg"
           />
+        </div>
+      )}
 
+      {/* Gas / Accelerator */}
+      {isControlVisible(vl?.gas) && (
+        <div
+          data-hud-control="gas"
+          className="pointer-events-auto z-30"
+          style={
+            gasRes
+              ? { ...gasRes.style, width: gasRes.width, height: gasRes.height }
+              : { position: 'fixed', right: 20, bottom: 24, width: 68, height: 92, opacity: config.opacity }
+          }
+        >
           <HoldPad
             code="KeyW"
             keys={keys}
             label="▲"
             sublabel="Gas"
-            className="border-emerald-300/75 bg-emerald-900/65 text-emerald-100 shadow-lg"
-            style={{ width: unit * 1.12, height: unit * 1.5 }}
+            className="h-full w-full border-emerald-300/80 bg-emerald-900/75 text-emerald-100 shadow-lg"
           />
         </div>
-      </div>
+      )}
     </div>
   )
 }

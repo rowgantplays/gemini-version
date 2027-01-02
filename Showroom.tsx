@@ -15,7 +15,7 @@ import {
   type VehicleState,
 } from './catalog'
 import { useVehicleKit } from './kit'
-import { createMotorcycleRig, createScooterRig } from './vehicleModels'
+import { createScooterRig } from './vehicleModels'
 import {
   buildSpinningWheelGroup,
   buildStaticBrakeAssembly,
@@ -36,11 +36,13 @@ import {
   getMetersPerFuelPct,
 } from './src/modules/fuelEfficiency'
 import { useExternalVehicleModel } from './src/modules/useExternalVehicleModel'
+import {
+  getExternalGarageWheelMounts,
+  useExternalGarageRig,
+} from './src/modules/externalGarageVehicles'
 
 const GLB_INDEX: Record<NonNullable<VehicleDef['glbKey']>, string> = {
   auto: 'Auto Rickshaw',
-  car_hatchback: 'Hatchback',
-  car_taxi: 'Taxi',
   modern: 'Modern Sedan',
   city: 'City Bus',
   sleeper: 'Sleeper Bus',
@@ -66,15 +68,16 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
   const grp = useRef<Group>(null)
   const extModel = useExternalVehicleModel(def.id, def)
   const useExtGlb = extModel.status === 'ready' && !!extModel.rig
+  const extGarage = useExternalGarageRig(def.extGlbUrl, def.length, def.name)
   const glbFleet = useVehicleKit()
-  const moto = useMemo(() => createMotorcycleRig(paintHex === 'stock' ? def.defaultColor : paintHex, '#1e293b', 'Moto'), [def.defaultColor, paintHex])
   const scoot = useMemo(() => createScooterRig(paintHex === 'stock' ? def.defaultColor : paintHex, '#334155', 'Scooter'), [def.defaultColor, paintHex])
 
   const glbRig = useMemo(() => {
+    if (def.extGlbUrl) return extGarage.rig
     if (!def.glbKey) return null
     const targetName = GLB_INDEX[def.glbKey]
     return glbFleet.find((r) => r.name === targetName) ?? glbFleet[0]
-  }, [def.glbKey, glbFleet])
+  }, [def.extGlbUrl, extGarage.rig, def.glbKey, glbFleet])
 
   const tintedMat = useMemo(() => {
     if (!glbRig) return null
@@ -89,8 +92,11 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
     if (grp.current) grp.current.rotation.y += Math.min(dt, 0.05) * 0.45
   })
 
-  const customRig = def.customKey === 'motorcycle' ? moto : def.customKey === 'scooter' ? scoot : null
-  const scale = def.category === 'bus' ? 0.44 : def.category === 'bike' ? 1.2 : def.category === 'auto' ? 1.05 : 0.88
+  const customRig = def.extGlbUrl ? null : def.customKey === 'scooter' ? scoot : null
+  const maxDim = Math.max(def.length, def.width, def.height)
+  const scale = def.extGlbUrl
+    ? Math.min(1.25, 4.2 / Math.max(1.8, maxDim))
+    : def.category === 'bus' ? 0.44 : def.category === 'bike' ? 1.2 : def.category === 'auto' ? 1.05 : 0.88
 
   const glbWheelAssemblies = useMemo(() => {
     if (!glbRig || glbRig.wheels.length === 0) return null
@@ -109,13 +115,13 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
 
   const bakedWheelCaps = useMemo(() => {
     if (!glbRig || glbRig.wheels.length > 0) return null
-    const mounts = getBakedWheelMounts(def.glbKey)
+    const mounts = def.extGlbUrl ? getExternalGarageWheelMounts(def) : getBakedWheelMounts(def.glbKey)
     if (!mounts) return null
     return mounts.map((bm) => ({
       offset: [bm.ox, bm.oy, bm.oz] as [number, number, number],
       obj: buildSpinningWheelGroup(bm.radius, bm.width, bm.side, def.category, bm.flushCap),
     }))
-  }, [glbRig, def.glbKey, def.category])
+  }, [glbRig, def, def.glbKey, def.category])
 
   useEffect(() => {
     return () => {
@@ -162,7 +168,9 @@ function TurntableVehicle({ def, paintHex }: { def: VehicleDef; paintHex: string
     </group>
   )
 
-  const isAuto2Loading = def.id === 'auto2' && (extModel.status === 'loading' || extModel.status === 'none')
+  const isAuto2Loading =
+    (def.id === 'auto2' && (extModel.status === 'loading' || extModel.status === 'none')) ||
+    (!!def.extGlbUrl && extGarage.loading && !extGarage.rig)
 
   return (
     <group ref={grp} scale={scale} position={[0, 0.02, 0]}>

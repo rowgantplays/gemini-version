@@ -1,0 +1,192 @@
+RAPID TAXI WORLD – TARGETED GAMEPLAY UPGRADE
+
+Upgrade my EXISTING Rapid Taxi World. Do not create a new game or rebuild existing systems.
+
+Inspect the current code and available GLB assets before editing. Preserve the existing Bengaluru map, roads, vehicles, traffic, garage, phone, controls, NPCs, minimap, day-night system and save data.
+
+## 1. REALISTIC WHEEL ROTATION FOR NEW VEHICLES
+
+Fix and improve wheel rotation for every newly added vehicle GLB.
+
+- Inspect each vehicle's actual GLB hierarchy.
+- Identify individual wheel meshes and their pivot points.
+- Rotate wheels according to vehicle movement and speed.
+- Front wheels must steer left and right.
+- Rear wheels should rotate according to forward and reverse movement.
+- Correct wheel rotation direction when reversing.
+- Keep wheels aligned with the road.
+- Prevent wheels from floating, sinking or rotating around incorrect axes.
+- Use delta-time-based wheel animation.
+- Make steering and wheel rotation smooth.
+- Support cars, SUVs, autos, bikes and other suitable vehicle types individually.
+
+Do not use one universal wheel configuration for all GLB models. If a model has an unusual hierarchy, inspect and configure it separately.
+
+## 2. CRITICAL FIX – EXITING VEHICLE TURNS IT INTO A BOX
+
+This is a serious existing bug. Fix its actual cause.
+
+When the player exits a vehicle:
+- The original vehicle GLB must remain visible.
+- Preserve the exact same vehicle object and model.
+- Preserve its materials, textures, wheels and lights.
+- Preserve its position, rotation and physics state.
+- Do not replace it with a cube, box, primitive mesh or placeholder.
+- Do not hide the GLB and display a temporary box.
+- Do not recreate the vehicle using a simplified model.
+
+Player exit sequence:
+1. Stop or safely control the vehicle.
+2. Play exit animation if available.
+3. Move player outside the correct door.
+4. Restore third-person walking controls.
+5. Keep the original GLB vehicle parked in the world.
+
+Test entering and exiting every newly added vehicle.
+
+## 3. INTERACT WITH EVERY AI VEHICLE
+
+Add a nearby vehicle interaction system.
+
+When the player approaches an accessible AI vehicle, display an interaction prompt:
+
+- DRIVE
+- ENTER VEHICLE
+
+Requirements:
+- Detect the nearest suitable vehicle within interaction distance.
+- Show the prompt only for the selected nearby vehicle.
+- Pressing DRIVE should transfer control to that exact vehicle.
+- Handle the existing AI driver correctly.
+- If an AI driver is present, remove or move the driver safely before player control.
+- Never duplicate the driver.
+- Preserve existing passengers.
+- If the vehicle is locked or unavailable, show a suitable message.
+- On exiting, restore AI behaviour when appropriate.
+- Prevent the player from entering multiple vehicles simultaneously.
+
+Use the same interaction system for suitable cars, SUVs, autos and other supported vehicles.
+
+## 4. MAIN CHARACTER WEAPON SYSTEM
+
+Add a weapon system to the existing main character.
+
+Use suitable available weapon GLB models from the assets folder. Do not invent asset paths.
+
+Features:
+- Weapon selection.
+- Weapon held in the correct hand.
+- Correct hand alignment.
+- Aim mode.
+- Shooting.
+- Reloading.
+- Ammunition counter.
+- Crosshair.
+- Hit marker.
+- Recoil and muzzle flash.
+- Suitable shooting sound if available.
+
+Add configurable fictional game weapon types:
+- M416
+- AKM
+- AWM
+
+Use separate settings for damage, fire rate, magazine size, reload time, recoil and spread.
+
+Mobile controls:
+- FIRE button.
+- AIM button.
+- RELOAD button.
+- Weapon selection.
+- Crosshair.
+
+Desktop controls should use suitable existing keyboard and mouse bindings.
+
+Keep combat fictional and suitable for a video game. Do not break vehicle controls or existing mobile joystick behaviour.
+
+## 5. POLICE NPC CHARACTERS
+
+Inspect all available character GLB assets.
+
+Select suitable police officer characters, preferably Indian police uniforms if available.
+
+Use actual GLB police models for:
+- Traffic police.
+- Regular police officers.
+- Police patrol teams.
+- Police vehicle occupants.
+
+Do not use generic cubes or placeholder characters.
+
+If suitable police GLBs are unavailable, report the missing assets instead of inventing filenames.
+
+## 6. GTA-STYLE WANTED LEVEL
+
+Add a GTA-inspired five-star wanted system.
+
+1 STAR
+- Nearby police notice minor offences.
+- Officers investigate and approach.
+
+2 STARS
+- Police actively pursue the player.
+- Patrol vehicles respond.
+
+3 STARS
+- Multiple police vehicles join the chase.
+- Police attempt to stop the player.
+
+4 STARS
+- Stronger coordinated pursuit.
+- More police units respond.
+
+5 STARS
+- Maximum wanted level.
+- Multiple police teams pursue the player.
+- Escape becomes significantly harder.
+
+Implement:
+- Visible five-star wanted indicator.
+- Wanted-level increase based on witnessed offences.
+- Police detection based on distance and line of sight where practical.
+- Police patrol and pursuit AI.
+- Police vehicles following the player.
+- Police officers leaving vehicles when appropriate.
+- Busted system when police successfully stop and apprehend the player.
+- Escape system using distance, hiding and time without police detection.
+- Wanted level gradually decreases only after the player escapes detection.
+- Save/load behaviour for appropriate player consequences.
+
+Do not make police spawn directly beside the player without a reason. Use sensible spawn locations and existing traffic/navigation systems.
+
+## 7. PERFORMANCE AND PRESERVATION
+
+- Preserve the existing Three.js renderer, scene and animation loop.
+- Do not create duplicate vehicle or NPC systems.
+- Reuse existing physics, interaction and traffic code.
+- Use efficient collision checks and distance-based AI updates.
+- Keep mobile performance in mind.
+- Do not modify unrelated game systems.
+
+## 8. TESTING REQUIREMENTS
+
+Test and report:
+
+1. Every new vehicle's wheels rotate correctly.
+2. Front wheels steer correctly.
+3. Reverse wheel direction works.
+4. Player can enter and exit vehicles.
+5. Vehicle never becomes a box after exit.
+6. DRIVE prompt appears near accessible AI vehicles.
+7. Player can take control of the correct AI vehicle.
+8. AI drivers do not duplicate.
+9. Existing passengers remain correctly seated.
+10. Weapons can be selected, aimed, fired and reloaded.
+11. Police GLB characters load correctly.
+12. Wanted stars increase correctly.
+13. Police chase, escape and busted systems work.
+14. Existing FREE ROAM and all existing game systems remain functional.
+
+Fix failures before reporting completion.
+
+IMPORTANT: Make only these targeted upgrades. Do not rebuild, replace or redesign the existing game. Preserve all working features.

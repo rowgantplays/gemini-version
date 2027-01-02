@@ -26,11 +26,11 @@ export interface BakedWheelMount {
 /** Measured wheel-well coordinates for GLB vehicles that ship as a single baked mesh (no separate wheel nodes). */
 const BAKED_WHEEL_MOUNTS: Partial<Record<NonNullable<VehicleDef['glbKey']>, BakedWheelMount[]>> = {
   auto: [
-    // Single front fork wheel (double-sided)
-    { ox: 0.0, oy: 0.175, oz: 0.897, radius: 0.175, width: 0.11, isFront: true, side: 0, flushCap: true },
-    // Rear twin wheels
-    { ox: 0.506, oy: 0.205, oz: -0.812, radius: 0.205, width: 0.12, isFront: false, side: 1, flushCap: true },
-    { ox: -0.506, oy: 0.205, oz: -0.812, radius: 0.205, width: 0.12, isFront: false, side: -1, flushCap: true },
+    // Single front fork wheel (measured from auto.glb: scaled oz=1.105 -> /1.25 = 0.884)
+    { ox: 0.0, oy: 0.176, oz: 0.884, radius: 0.176, width: 0.10, isFront: true, side: 0, flushCap: true },
+    // Rear twin wheels (measured from auto.glb: scaled oz=-0.851, ox=±0.556 -> /1.25 = -0.681, ±0.445)
+    { ox: 0.445, oy: 0.192, oz: -0.681, radius: 0.192, width: 0.11, isFront: false, side: 1, flushCap: true },
+    { ox: -0.445, oy: 0.192, oz: -0.681, radius: 0.192, width: 0.11, isFront: false, side: -1, flushCap: true },
   ],
   modern: [
     { ox: 0.546, oy: 0.235, oz: 0.878, radius: 0.235, width: 0.13, isFront: true, side: 1, flushCap: true },

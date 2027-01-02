@@ -19,8 +19,9 @@ export const SERVICE_GARAGES: RepairGarageLocation[] = [
   { id: 'gar-mg', name: 'MG Road Auto & Car Care', area: 'MG Road', x: 0, z: 20, hasTow: true, hasHospital: false },
   { id: 'gar-kor', name: 'Koramangala Service Bay', area: 'Koramangala', x: 40, z: 60, hasTow: true, hasHospital: false },
   { id: 'gar-ind', name: 'Indiranagar Motor Works', area: 'Indiranagar', x: 60, z: -20, hasTow: true, hasHospital: false },
-  { id: 'gar-jay', name: 'Jayanagar City Hospital & EMS', area: 'Jayanagar', x: -40, z: 40, hasTow: false, hasHospital: true },
-  { id: 'gar-yel', name: 'Yelahanka Highway Tow Hub', area: 'Yelahanka', x: -60, z: -60, hasTow: true, hasHospital: true },
+  { id: 'hosp-st-marthas', name: 'St. Marthas Hospital', area: 'Nrupathunga Road', x: -2077.2, z: 454.1, hasTow: false, hasHospital: true },
+  { id: 'hosp-hosmat', name: 'Hosmat Hospital', area: 'Magrath Road', x: 743.0, z: 569.0, hasTow: false, hasHospital: true },
+  { id: 'hosp-csi', name: 'CSI Hospital', area: 'Coles Road', x: -611.0, z: -1642.0, hasTow: false, hasHospital: true },
   { id: 'gar-ec', name: 'Electronic City Express Garage', area: 'Electronic City', x: 80, z: 80, hasTow: true, hasHospital: false },
 ]
 

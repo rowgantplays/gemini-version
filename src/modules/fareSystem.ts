@@ -79,6 +79,8 @@ export const BENGALURU_FARE_CARDS: Record<RideCategory, FareRateCard> = {
   },
 }
 
+export const JOB_REWARD_MULTIPLIER = 10
+
 export interface FareBreakdown {
   category: RideCategory
   distanceKm: number
@@ -94,12 +96,10 @@ export interface FareBreakdown {
 }
 
 /**
- * Calculate an authentic Bengaluru INR fare breakdown.
- * - Base fare covers the first `baseIncludedKm`.
- * - Distance charge applies beyond `baseIncludedKm`.
- * - Optional waiting charges apply for pickup/traffic delays.
- * - Longer-trip surcharge applies beyond `longTripThresholdKm`.
- * - Minimum fare is always enforced before tips/penalties.
+ * Calculate an authentic Bengaluru INR fare breakdown scaled by `JOB_REWARD_MULTIPLIER` (10×).
+ * - Base fare, distance, waiting, long-trip, surge & minimum fare are multiplied ONCE here.
+ * - `params.tip` and `params.damagePenalty` are taken as final INR (callers pass `potentialTip`
+ *   already scaled by `JOB_REWARD_MULTIPLIER`, preventing double multiplication).
  */
 export function calculateBengaluruFare(params: {
   category: RideCategory
@@ -110,26 +110,29 @@ export function calculateBengaluruFare(params: {
   damagePenalty?: number
 }): FareBreakdown {
   const card = BENGALURU_FARE_CARDS[params.category]
+  const M = JOB_REWARD_MULTIPLIER
   const distanceKm = Math.max(0.1, Math.round((params.distanceM / 1000) * 100) / 100)
   const extraKm = Math.max(0, distanceKm - card.baseIncludedKm)
-  const distanceCharge = Math.round(extraKm * card.perKmRate)
+  const baseFare = Math.round(card.baseFare * M)
+  const distanceCharge = Math.round(extraKm * card.perKmRate * M)
   const waitingMin = Math.max(0, (params.waitingSec ?? 0) / 60)
-  const waitingCharge = Math.round(waitingMin * card.waitingPerMin)
+  const waitingCharge = Math.round(waitingMin * card.waitingPerMin * M)
   const longTripKm = Math.max(0, distanceKm - card.longTripThresholdKm)
-  const longTripCharge = Math.round(longTripKm * card.longTripSurchargePerKm)
+  const longTripCharge = Math.round(longTripKm * card.longTripSurchargePerKm * M)
+  const minimumFare = Math.round(card.minimumFare * M)
 
-  const preSurge = Math.max(card.minimumFare, card.baseFare + distanceCharge + waitingCharge + longTripCharge)
+  const preSurge = Math.max(minimumFare, baseFare + distanceCharge + waitingCharge + longTripCharge)
   const surgeMult = Math.max(1, params.surgeMultiplier ?? 1)
   const surgeCharge = Math.round(preSurge * (surgeMult - 1))
   const subtotal = preSurge + surgeCharge
   const tip = Math.max(0, Math.round(params.tip ?? 0))
   const damagePenalty = Math.max(0, Math.round(params.damagePenalty ?? 0))
-  const finalFare = Math.max(card.minimumFare, subtotal + tip - damagePenalty)
+  const finalFare = Math.max(minimumFare, subtotal + tip - damagePenalty)
 
   return {
     category: params.category,
     distanceKm,
-    baseFare: card.baseFare,
+    baseFare,
     distanceCharge,
     waitingCharge,
     longTripCharge,

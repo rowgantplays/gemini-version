@@ -241,24 +241,6 @@ export const RECOMMENDED_GLB_SLOTS: RecommendedGlbSlotPreset[] = [
     notes: 'Permanent built-in Executive Prime GLB with 4 independent spinning tyres & front steering.',
   },
   {
-    vehicleId: 'taxi',
-    suggestedModelName: 'Classic City Cab',
-    categoryLabel: 'Car / Taxi',
-    defaultUrlPath: '/models/taxi.glb',
-    defaultLengthM: 4.45,
-    defaultCamera: { tppBack: 10.2, tppHigh: 4.4, fppHeight: 1.42, fppOffsetZ: 0.58 },
-    notes: 'Optional sedan taxi visual replacement.',
-  },
-  {
-    vehicleId: 'motorcycle',
-    suggestedModelName: 'Commuter / Sports Bike',
-    categoryLabel: 'Bike',
-    defaultUrlPath: '/models/indian_bike.glb',
-    defaultLengthM: 2.18,
-    defaultCamera: { tppBack: 6.2, tppHigh: 2.9, fppHeight: 1.5, fppOffsetZ: 0.46 },
-    notes: 'Single rider + pillion passenger behind rider.',
-  },
-  {
     vehicleId: 'citybus',
     suggestedModelName: 'BMTC City Bus',
     categoryLabel: 'City Bus',
@@ -275,15 +257,6 @@ export const RECOMMENDED_GLB_SLOTS: RecommendedGlbSlotPreset[] = [
     defaultLengthM: 11.2,
     defaultCamera: { tppBack: 20.5, tppHigh: 8.2, fppHeight: 2.72, fppOffsetZ: 4.25 },
     notes: 'Suitable for long coaches, sleeper buses, or heavy truck visuals.',
-  },
-  {
-    vehicleId: 'hatchback',
-    suggestedModelName: 'Compact City Hatchback',
-    categoryLabel: 'Car / Mini',
-    defaultUrlPath: '/models/city_hatchback.glb',
-    defaultLengthM: 4.0,
-    defaultCamera: { tppBack: 9.5, tppHigh: 4.2, fppHeight: 1.38, fppOffsetZ: 0.52 },
-    notes: 'Compact hatchback cab visual replacement.',
   },
 ]
 

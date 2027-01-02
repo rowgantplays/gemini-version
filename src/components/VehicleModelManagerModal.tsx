@@ -111,7 +111,7 @@ export function VehicleModelManagerModal({
   initialVehicleId: string
   onClose: () => void
 }) {
-  const [selectedId, setSelectedId] = useState<string>(initialVehicleId || 'taxi')
+  const [selectedId, setSelectedId] = useState<string>(initialVehicleId || 'modern')
   const [registrySnapshot, setRegistrySnapshot] = useState(() => loadExternalModelRegistry())
   const [urlInput, setUrlInput] = useState('')
   const [busy, setBusy] = useState(false)

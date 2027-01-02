@@ -159,6 +159,38 @@ export const NPC_CHARACTER_DEFS: readonly NpcCharacterDef[] = [
     walkSpeed: 1.15,
     preferMoving: true,
   },
+  {
+    id: 'indian-police-officer',
+    label: 'Indian Police Officer',
+    url: '/models/npcs/indian-police-officer.glb',
+    gender: 'male',
+    poseType: 'standing',
+    yawOffset: 0,
+    baseScale: 0.92, // ~1.75 m
+    legCenterX: 0.002,
+    armSwingFactor: 0.88,
+    legSwingFactor: 0.95,
+    torsoHalfW: 0.191,
+    tintHexes: [0xffffff, 0xf7f5ef, 0xf0f2f4],
+    walkSpeed: 1.26,
+    preferMoving: false,
+  },
+  {
+    id: 'indian-female-police-officer',
+    label: 'Indian Female Police Officer',
+    url: '/models/npcs/indian-female-police-officer.glb',
+    gender: 'female',
+    poseType: 'standing',
+    yawOffset: 0,
+    baseScale: 0.875, // ~1.66 m
+    legCenterX: 0.001,
+    armSwingFactor: 0.82,
+    legSwingFactor: 0.82,
+    torsoHalfW: 0.188,
+    tintHexes: [0xffffff, 0xf6f2ec, 0xf0f2f5],
+    walkSpeed: 1.22,
+    preferMoving: false,
+  },
 ]
 
 // Bone indices for full standing rig (6 bones)
@@ -213,6 +245,12 @@ export interface NpcAnimParams {
   runBlend: number
   /** Smoothed 0..1 talking gesture amplitude. */
   talkBlend: number
+  /** Optional 0..1 baton/melee overhead-to-forward strike progress (0 = none). */
+  meleeSwing?: number
+  /** Optional true when officer aims a firearm forward (4★–5★ only). */
+  aimGun?: boolean
+  /** Optional 0..1 firearm recoil kick timer. */
+  shootKick?: number
 }
 
 function clamp01(v: number): number {
@@ -583,7 +621,7 @@ export function updateNpcRigPose(rig: NpcRigInstance, p: NpcAnimParams): void {
     lLeg.rotation.x = legSwing
     rLeg.rotation.x = -legSwing
 
-    // Counter-swinging arms with relaxed hang idle & animated talking gestures
+    // Counter-swinging arms with relaxed hang idle, animated talking, baton swing, and 4★+ gun aim
     const af = rig.def.armSwingFactor
     if (af > 0.01) {
       const armWalk = -s * (0.34 + rn * 0.34) * mv * af
@@ -591,10 +629,36 @@ export function updateNpcRigPose(rig: NpcRigInstance, p: NpcAnimParams): void {
       const armTalkR = (-0.34 + Math.cos(p.elapsed * 3.1 + p.seed) * 0.2) * tk * af
       const idleArm = Math.sin(p.elapsed * 1.2 + p.seed) * 0.03 * (1 - mv) * af
 
-      lArm.rotation.x = armWalk + armTalkL + idleArm
-      rArm.rotation.x = -armWalk + armTalkR - idleArm
-      lArm.rotation.z = -(0.045 + tk * 0.08) * af
-      rArm.rotation.z = (0.045 + tk * 0.08) * af
+      const swing = p.meleeSwing ?? 0
+      const kick = p.shootKick ?? 0
+
+      if (swing > 0.001) {
+        // Overhead raise (0..0.38) -> crisp forward strike (0.38..0.62) -> recovery (0.62..1.0)
+        const raise = swing < 0.38
+          ? -2.35 * (swing / 0.38)
+          : swing < 0.62
+            ? -2.35 + 2.05 * ((swing - 0.38) / 0.24)
+            : -0.3 + 0.3 * ((swing - 0.62) / 0.38)
+        rArm.rotation.x = raise
+        rArm.rotation.z = swing < 0.62 ? 0.28 : 0.08
+        lArm.rotation.x = -0.38 - Math.sin(swing * Math.PI) * 0.25
+        lArm.rotation.z = -0.14
+        torso.rotation.x += Math.sin(swing * Math.PI) * 0.18
+        torso.rotation.y += swing < 0.38 ? -0.18 * (swing / 0.38) : 0.26 * Math.sin(((swing - 0.38) / 0.62) * Math.PI)
+      } else if (p.aimGun) {
+        // Disciplined two-hand/lead-arm forward firearm aim pose with recoil kick
+        rArm.rotation.x = -1.52 - kick * 0.26
+        rArm.rotation.z = 0.04
+        lArm.rotation.x = -1.36 - kick * 0.14
+        lArm.rotation.z = -0.26
+        torso.rotation.x += 0.04 - kick * 0.07
+        torso.rotation.y += 0.12
+      } else {
+        lArm.rotation.x = armWalk + armTalkL + idleArm
+        rArm.rotation.x = -armWalk + armTalkR - idleArm
+        lArm.rotation.z = -(0.045 + tk * 0.08) * af
+        rArm.rotation.z = (0.045 + tk * 0.08) * af
+      }
     }
   } else {
     // Sculpted mid-stride / suitcase pose: keep sculpted legs & suitcase 100% intact!
@@ -611,6 +675,101 @@ export function updateNpcRigPose(rig: NpcRigInstance, p: NpcAnimParams): void {
     const idleLook = Math.sin(p.elapsed * 0.7 + p.seed * 1.9) * 0.16 * (1 - mv * 0.65)
     head.rotation.x = -rn * 0.06 + Math.sin(p.elapsed * 2.9 + p.seed) * 0.05 * tk
     head.rotation.y = clampedTurn + idleLook + Math.sin(p.elapsed * 1.8 + p.seed) * 0.08 * tk
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Seated Vehicle Occupants (Drivers & Passengers — full 6-bone standing GLBs)
+// ---------------------------------------------------------------------------
+
+/** Only full 6-bone standing GLBs so thighs bend cleanly into footwells with zero leg clipping. */
+export const SEATED_CIVILIAN_NPC_IDS: readonly string[] = [
+  'female-office-worker',
+  'office-worker-character',
+  'indian-security-guard',
+]
+
+export const SEATED_POLICE_NPC_IDS: readonly string[] = [
+  'indian-police-officer',
+  'indian-female-police-officer',
+]
+
+export function getSeatedNpcDef(
+  seed: number,
+  isPolice = false,
+  excludeId?: string,
+): NpcCharacterDef {
+  const ids = isPolice ? SEATED_POLICE_NPC_IDS : SEATED_CIVILIAN_NPC_IDS
+  const pool = NPC_CHARACTER_DEFS.filter((d) => ids.includes(d.id))
+  const filtered = excludeId && pool.length > 1 ? pool.filter((d) => d.id !== excludeId) : pool
+  const list = filtered.length > 0 ? filtered : NPC_CHARACTER_DEFS.filter((d) => d.poseType === 'standing')
+  return list[Math.abs(Math.floor(seed)) % list.length]
+}
+
+export interface NpcSeatedParams {
+  role: 'driver' | 'passenger'
+  isBike: boolean
+  steerAngle: number
+  legSpread: number
+  torsoLean: number
+  elapsed: number
+  seed: number
+  speedMps?: number
+}
+
+/**
+ * Zero-GC per-frame seated pose updater for real GLB drivers & passengers.
+ * Positions hips cleanly at rest hipY while bending legs forward onto cabin floor/pegs
+ * and steering/resting arms naturally.
+ */
+export function updateNpcRigSeatedPose(rig: NpcRigInstance, p: NpcSeatedParams): void {
+  const torso = rig.bones[NPC_BONE_TORSO]
+  const head = rig.bones[NPC_BONE_HEAD]
+  const lLeg = rig.bones[NPC_BONE_L_LEG]
+  const rLeg = rig.bones[NPC_BONE_R_LEG]
+  const lArm = rig.bones[NPC_BONE_L_ARM]
+  const rArm = rig.bones[NPC_BONE_R_ARM]
+
+  const spd = p.speedMps ?? 0
+  const breath = Math.sin(p.elapsed * 1.9 + p.seed * 0.73)
+  const vib = spd > 0.3 ? Math.sin(p.elapsed * 11.5 + p.seed) * Math.min(0.006, spd * 0.0005) : 0
+  const sway = Math.max(-0.08, Math.min(0.08, -p.steerAngle * 0.14))
+
+  torso.position.y = rig.hipY + vib + breath * 0.003
+  torso.rotation.x = p.torsoLean + (p.role === 'driver' ? 0.08 : 0.02) + breath * 0.01
+  torso.rotation.y = p.role === 'driver' ? p.steerAngle * 0.12 : Math.sin(p.elapsed * 0.45 + p.seed) * 0.05
+  torso.rotation.z = sway
+
+  if (p.role === 'driver') {
+    head.rotation.x = -0.04 - p.torsoLean * 0.4 + breath * 0.01
+    head.rotation.y = Math.max(-0.4, Math.min(0.4, p.steerAngle * 0.45 + Math.sin(p.elapsed * 0.5 + p.seed) * 0.06))
+  } else {
+    head.rotation.x = -0.02 + breath * 0.012
+    head.rotation.y = Math.sin(p.elapsed * 0.55 + p.seed * 1.7) * 0.18
+  }
+
+  // Bend legs forward into seat cushion / footwell (bikes straddle wider)
+  const legPitch = p.isBike ? -1.08 : -1.32
+  const spread = p.legSpread
+  lLeg.rotation.x = legPitch
+  rLeg.rotation.x = legPitch
+  lLeg.rotation.z = -spread
+  rLeg.rotation.z = spread
+
+  const af = Math.max(0.45, rig.def.armSwingFactor)
+  if (p.role === 'driver') {
+    const reach = p.isBike ? -0.96 : -0.82
+    const steerArm = p.steerAngle * 0.24
+    lArm.rotation.x = (reach + steerArm) * (0.65 + 0.35 * af)
+    rArm.rotation.x = (reach - steerArm) * (0.65 + 0.35 * af)
+    lArm.rotation.z = p.isBike ? -0.14 : -0.08
+    rArm.rotation.z = p.isBike ? 0.14 : 0.08
+  } else {
+    // Relaxed passenger hands resting near lap / grab rail
+    lArm.rotation.x = p.isBike ? -0.68 : -0.52
+    rArm.rotation.x = p.isBike ? -0.68 : -0.52
+    lArm.rotation.z = -0.07
+    rArm.rotation.z = 0.07
   }
 }
 

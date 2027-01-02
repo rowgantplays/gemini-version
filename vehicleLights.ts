@@ -1,4 +1,5 @@
 import type { VehicleDef } from './catalog'
+import { buildExternalGarageLightLayout } from './src/modules/externalGarageVehicles'
 
 export interface LightMount {
   x: number
@@ -203,6 +204,7 @@ function scaleMount(m: LightMount, s: number): LightMount {
 }
 
 export function getVehicleLightLayout(def: VehicleDef): VehicleLightLayout {
+  if (def.extGlbUrl) return buildExternalGarageLightLayout(def)
   const key = def.customKey ?? def.glbKey ?? 'auto'
   const base = LIGHT_LAYOUTS[key] ?? LIGHT_LAYOUTS.auto
   const s = LIGHT_SCALE_FACTORS[key] ?? 1

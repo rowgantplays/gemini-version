@@ -38,7 +38,6 @@ import {
 } from './environmentAssets'
 import type { LightingQuality, ReflectionQuality } from './graphicsSettings'
 import {
-  createMotorcycleRig,
   createScooterRig,
   createTruckRig,
   getContactShadowGeo,
@@ -651,8 +650,6 @@ function Life({
     () => [
       createTruckRig('#d96b1f', '#e8ecf0', 'Cargo Truck Orange'),
       createTruckRig('#1d4ed8', '#dce3ea', 'Cargo Truck Blue'),
-      createMotorcycleRig('#b91c1c', '#1f2937', 'Motorcycle Red'),
-      createMotorcycleRig('#1e293b', '#374151', 'Motorcycle Dark'),
       createScooterRig('#0d9488', '#334155', 'Scooter Teal'),
       createScooterRig('#d97706', '#1e293b', 'Scooter Amber'),
     ],

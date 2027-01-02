@@ -5,6 +5,16 @@ import {
   type NavManeuver,
 } from '../modules/navigationEngine'
 import { osmWorld } from '../modules/osmWorldState'
+import { BENGALURU_HOSPITALS, BENGALURU_POLICE_STATIONS } from '../modules/safeSpawn'
+import {
+  getActiveCustomLayout,
+  isControlVisible,
+  resolveControlPlacement,
+  subscribeCustomLayout,
+  useViewportSize,
+  type ControlNodePlacement,
+} from '../modules/customControlsLayout'
+import { useEffect, useState } from 'react'
 
 function TurnArrowSvg({
   maneuver,
@@ -266,6 +276,46 @@ function OsmMiniMap({
           </g>
         )}
 
+        {/* Authentic OSM Police Station markers (blue shield P) */}
+        {BENGALURU_POLICE_STATIONS.map((ps) => {
+          if (Math.hypot(ps.x - px, ps.z - pz) > radiusM * 1.1) return null
+          return (
+            <g key={ps.id} transform={`translate(${ps.x}, ${ps.z})`}>
+              <circle cx={0} cy={0} r={swBase * 3.1} fill="#1d4ed8" stroke="#eff6ff" strokeWidth={swBase * 0.75} />
+              <text
+                x={0}
+                y={swBase * 1.4}
+                textAnchor="middle"
+                fill="#ffffff"
+                fontSize={swBase * 4.2}
+                fontWeight="900"
+              >
+                P
+              </text>
+            </g>
+          )
+        })}
+
+        {/* Authentic OSM Hospital markers (red cross H) */}
+        {BENGALURU_HOSPITALS.map((h) => {
+          if (Math.hypot(h.x - px, h.z - pz) > radiusM * 1.1) return null
+          return (
+            <g key={h.id} transform={`translate(${h.x}, ${h.z})`}>
+              <circle cx={0} cy={0} r={swBase * 3.2} fill="#dc2626" stroke="#fef2f2" strokeWidth={swBase * 0.75} />
+              <text
+                x={0}
+                y={swBase * 1.4}
+                textAnchor="middle"
+                fill="#ffffff"
+                fontSize={swBase * 4.2}
+                fontWeight="900"
+              >
+                H
+              </text>
+            </g>
+          )
+        })}
+
         {/* Rotating blue player directional arrow */}
         <g transform={`translate(${px}, ${pz}) rotate(${(-playerHeading * 180) / Math.PI})`}>
           <polygon
@@ -324,31 +374,43 @@ export function NavigationHud({
         : `${Math.ceil(nav.etaSeconds / 60)} min`
       : null
 
+  const [minimapNode, setMinimapNode] = useState<ControlNodePlacement>(() => getActiveCustomLayout().hud.minimap)
+  const vp = useViewportSize()
+  useEffect(() => subscribeCustomLayout((layout) => setMinimapNode(layout.hud.minimap)), [])
+  const mapSize = vp.w < 640 ? 88 : 104
+  const mapPlacement = resolveControlPlacement(minimapNode, vp.w, vp.h, {
+    baseW: mapSize,
+    baseH: mapSize,
+    positioning: 'fixed',
+  })
+
   return (
     <>
-      {/* 1. Clean Interactive Real-OSM Circular Minimap (Top-Left) */}
-      <div
-        className="fixed left-2 top-[98px] sm:left-2.5 sm:top-[62px] z-20"
-        style={{ marginTop: 'env(safe-area-inset-top)', marginLeft: 'env(safe-area-inset-left)' }}
-      >
-        <button
-          type="button"
-          onClick={onOpenFullMap}
-          aria-label="Open full Bengaluru map"
-          title="Open full map"
-          className="block rounded-full focus:outline-none active:scale-95 transition-transform scale-[0.75] origin-top-left sm:scale-100"
+      {/* 1. Clean Interactive Real-OSM Circular Minimap (synced with HUD Editor) */}
+      {isControlVisible(minimapNode) && (
+        <div
+          className="z-20"
+          style={mapPlacement.style}
         >
-          <OsmMiniMap
-            playerPos={playerPos}
-            playerHeading={playerHeading}
-            routePath={routePath}
-            pickupPos={pickupPos}
-            dropoffPos={dropoffPos}
-            targetPos={targetPos}
-            size={104}
-          />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onOpenFullMap}
+            aria-label="Open full Bengaluru map"
+            title="Open full map"
+            className="block rounded-full focus:outline-none active:scale-95 transition-transform"
+          >
+            <OsmMiniMap
+              playerPos={playerPos}
+              playerHeading={playerHeading}
+              routePath={routePath}
+              pickupPos={pickupPos}
+              dropoffPos={dropoffPos}
+              targetPos={targetPos}
+              size={mapSize}
+            />
+          </button>
+        </div>
+      )}
 
       {/* 2. Compact Top-Center Turn-by-Turn Instruction Banner (clear of forward driving view) */}
       {(hasActiveNav || hasError) && nav && (

@@ -1,0 +1,162 @@
+RAPID TAXI WORLD — EXISTING PROJECT ASSET INTEGRATION & GAME UPGRADE
+
+SOURCE REPOSITORY
+https://github.com/rowgantplays/GRAND-INDIAN-Rp-simulator-.git
+
+PRIMARY INSTRUCTION
+Upgrade my existing Rapid Taxi World project using the source repository above as an additional asset source. Do NOT create a new game, replace my existing project, or rebuild the city. Preserve the current game and all working systems.
+
+IMPORTANT WORKFLOW — INSPECT BEFORE EDITING
+1. Inspect my current Rapid Taxi World project and the source GitHub repository.
+2. Inspect the complete folder structures of both projects, including assets, models, vehicles, NPCs, characters, buildings, interiors, animations, textures, audio and scripts.
+3. Create an asset inventory showing exact filenames, formats, sizes and likely purpose.
+4. Open/inspect candidate GLB/GLTF models and verify that they load, have sensible scale/orientation, and contain usable meshes/materials. Check animation clips and skeletons for character models.
+5. Select only assets that fit Rapid Taxi World and are technically compatible. Do not assume a file exists based on its name. Do not invent filenames or paths.
+6. Reuse suitable assets from the repository by copying/importing them into the existing project's asset structure, while preserving licences and attribution information where available.
+7. Do not overwrite existing assets or remove working features. If two assets conflict, keep the current working asset unless the replacement is verified and clearly better.
+8. Before major changes, explain briefly which exact assets you selected and where they will be used. Then implement in small, testable steps.
+
+DO NOT CHANGE THESE EXISTING SYSTEMS
+- Existing Bengaluru city map, roads, junctions, buildings and world layout.
+- Existing vehicles and vehicle physics unless adding verified new garage options.
+- Existing phone and apps: Ola, Uber, Rapido, Swiggy, Zomato, Instamart, Zepto and Blinkit.
+- Existing traffic, minimap, day-night cycle, controls, save data, UI and gameplay.
+- Existing Three.js scene, renderer and animation loop.
+Do not duplicate the renderer, scene, animation loop, controls or systems.
+
+A. EXPAND THE NPC POPULATION
+Use suitable real character GLB/GLTF assets found in the repository to add more variety to Bengaluru:
+- Male and female pedestrians.
+- Different clothing and appearances.
+- Shopkeepers, hotel staff, delivery workers, mechanics and office workers.
+- Taxi, auto and other vehicle drivers.
+- Police and story NPCs where appropriate.
+
+NPC requirements:
+- Use the actual character model, not a cube, box or static placeholder.
+- Reuse loaded models efficiently; clone safely and share geometry/materials where possible.
+- Give NPCs suitable idle, walk and run animations when compatible clips exist.
+- If no animation exists, use a restrained procedural movement fallback; do not pretend an animation clip exists.
+- NPCs should walk on pavements and appropriate pedestrian areas, avoid walking through buildings and vehicles, and use existing navigation/pathfinding where available.
+- Use distance-based activation, pooling and sensible population limits for mobile performance.
+- Prevent duplicate NPCs, floating, sliding feet, sudden teleporting and stuck NPCs.
+- Do not place pedestrians in road lanes unless they are deliberately crossing at a suitable crossing.
+
+B. PASSENGER AND AI DRIVER SYSTEM
+Use suitable rigged NPC GLBs from the repository.
+
+Passengers:
+1. Wait at a pickup point.
+2. Walk to the assigned vehicle and correct passenger door.
+3. Enter using a compatible animation or smooth fallback transition.
+4. Sit at the correct seat position and remain attached to the vehicle while it moves.
+5. Exit at the drop location and walk away.
+6. Prevent floating, clipping, wrong seating, duplication and teleporting.
+
+AI drivers:
+- Place the driver model in the correct driver seat.
+- Align the body and hands as closely as possible to the steering wheel.
+- Keep the driver seated while the vehicle is moving.
+- Allow correct entry/exit behaviour when appropriate.
+- When the player takes over, handle the AI driver cleanly without deleting passengers or creating duplicate characters.
+- Ensure the vehicle itself remains the same actual vehicle GLB throughout.
+
+Vehicle entry/exit:
+- Player approaches the correct door, enters, sits and switches to driving controls/camera.
+- On exit, place the player beside the correct door and restore walking controls.
+- Never replace a vehicle with a cube, box or placeholder during entry/exit.
+- Use compatible animation clips where available; otherwise use smooth position/rotation transitions.
+
+C. ADD MORE GARAGE VEHICLES
+Inspect all vehicle models in the source repository and current project. Add only suitable, working models to the existing garage.
+
+Look for a good variety of Indian and city vehicles, if present:
+- Hatchbacks and sedans.
+- SUVs and MUVs.
+- Taxi vehicles.
+- Auto-rickshaws.
+- Scooters and motorcycles.
+- Delivery vehicles.
+- Vans, pickups, trucks and buses.
+- Police vehicles and service vehicles.
+
+Garage requirements:
+- Keep all existing garage vehicles and their selection behaviour.
+- Add new vehicles as additional selectable options.
+- Display each actual GLB model in a garage preview; do not use generic icons or placeholder boxes when a model preview is available.
+- Show vehicle name and category.
+- Provide SELECT / GET IN.
+- Selecting a vehicle must spawn that exact selected model into the existing world.
+- Preserve the correct model scale, orientation, wheels, materials and textures.
+- Connect each vehicle to the existing driving physics and controls.
+- If a model has no usable wheel hierarchy, identify and configure wheel pivot points carefully.
+- Do not claim a vehicle is drivable until steering, acceleration, braking, reverse, collision and camera have been tested.
+- Do not add broken, extremely heavy or incompatible models just to increase the count.
+
+D. VEHICLE LIGHTS AND MODEL QUALITY
+Inspect each added vehicle individually:
+- Headlights.
+- Rear lights.
+- Brake lights.
+- Reverse lights.
+- Left and right indicators with independent amber blinking.
+Place lights at the real positions on each model. Do not use identical universal offsets for all vehicles. If the model has no light meshes, add lightweight meshes at verified body positions.
+Keep lighting efficient for mobile.
+
+E. BUILDINGS AND INTERIORS
+Inspect the repository for useful shop, hotel, office, garage and house interiors.
+Do not rebuild existing city buildings or force interiors into every building.
+Only connect an interior when a suitable asset and existing interaction point are available. Otherwise keep the existing exterior and report the asset for a later update.
+Avoid loading all interiors at once; load them when the player enters.
+
+F. ASSET AND LICENCE SAFETY
+- Keep original filenames or use clear non-conflicting filenames.
+- Preserve textures and relative paths.
+- Check repository licence and per-asset attribution requirements before use.
+- Do not assume that public GitHub availability means commercial-use permission.
+- Keep a simple asset manifest with source URL, filename, format and licence/attribution status.
+- If licence is unclear, do not silently treat the asset as free for commercial use.
+
+G. PERFORMANCE
+Target existing Android phones/tablets and desktop browsers.
+- Use GLB with Three.js GLTFLoader.
+- Avoid loading every model at startup.
+- Lazy-load garage previews and distant assets.
+- Reuse geometry/materials where safe.
+- Use instancing for repeated static props where appropriate.
+- Use LOD or simpler distant representations.
+- Compress large textures/models only if quality and compatibility remain acceptable.
+- Pool NPCs and update distant NPCs less frequently.
+- Keep one animation loop and one renderer.
+- Do not sacrifice the existing game's stability for a larger asset count.
+
+H. TEST AND REPORT
+After implementation, test:
+1. Existing FREE ROAM still starts.
+2. Existing city, roads, phone apps, minimap and day-night cycle remain intact.
+3. Existing vehicles still work.
+4. New garage entries preview the correct models.
+5. Selecting a new vehicle spawns that exact model.
+6. New vehicles can steer, accelerate, brake and reverse.
+7. Headlights, brake lights, reverse lights and indicators work where implemented.
+8. NPC GLBs load with correct scale and materials.
+9. Pedestrians move without floating or sliding excessively.
+10. Passengers approach, enter, sit, exit and walk away correctly.
+11. AI drivers sit correctly and do not duplicate.
+12. Vehicle entry/exit never turns the vehicle into a box.
+13. Performance remains acceptable on mobile.
+
+If a test fails, fix it before marking the feature complete. Do not report untested features as finished.
+
+FINAL RESPONSE REQUIRED
+Give me:
+- Exact assets found and reused, with filenames.
+- New NPC types added.
+- New garage vehicles added.
+- Any animations found and used.
+- Assets rejected and why.
+- Files changed.
+- Tests actually performed and results.
+- Missing dependencies or licence uncertainties.
+
+MOST IMPORTANT: This is an asset-integration upgrade to my EXISTING Rapid Taxi World. Preserve the current game. Inspect both projects first, use suitable real assets from the supplied repository, and add more NPC AI and garage vehicles without breaking anything.

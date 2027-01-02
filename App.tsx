@@ -27,14 +27,58 @@ import { ShowroomModal } from './Showroom'
 import { VehicleModelManagerModal } from './src/components/VehicleModelManagerModal'
 import { FppCameraLiveDrawer } from './src/components/FppCameraPanel'
 import { CareerModal } from './CareerModal'
-import { SmartphoneModal } from './SmartphoneModal'
+import { SmartphoneModal, type PhoneTab } from './SmartphoneModal'
 import { ShopInteriorModal, type ShopProduct } from './ShopInterior'
 import { OpenWorldPlayer, type OnFootHud } from './OpenWorldPlayer'
+import { KillFeedHud } from './src/components/KillFeedHud'
+import { TargetHealthBars } from './src/components/TargetHealthBars'
+import { MobileControlEditor } from './src/components/MobileControlEditor'
+import {
+  applyCustomControlsLayout,
+  getActiveCustomLayout,
+  isControlVisible,
+  resolveControlPlacement,
+  subscribeCustomLayout,
+  useViewportSize,
+  type CustomControlsLayout,
+} from './src/modules/customControlsLayout'
+import {
+  loadTimeSettings,
+  sampleIstClock,
+  saveTimeSettings,
+  type IstClockSnapshot,
+  type TimeSettings,
+} from './src/modules/istTime'
+import { ParkedVehicleMesh } from './src/components/ParkedVehicleMesh'
+import { PoliceWantedLayer } from './src/components/PoliceWantedLayer'
+import { AiCabFleetLayer } from './src/components/AiCabFleetLayer'
+import {
+  assignAiCabVehicle,
+  collectAllAiCabEarnings,
+  getDriverProfile,
+  hireAiDriver,
+  loadAiCabState,
+  removeAiDriver,
+  replaceAiDriver,
+  saveAiCabState,
+  setAiDriverPaused,
+  type AiCabSaveState,
+} from './src/modules/aiCabService'
+import { resolveAiVehicleToDef } from './src/modules/aiVehicleBridge'
+import type { AiInteractableVehicle } from './src/modules/trafficBus'
+import {
+  emitPoliceOffence,
+  loadWantedStats,
+  saveWantedStats,
+  type WantedSnapshot,
+} from './src/modules/policeWantedSystem'
+import { WEAPON_LIST } from './src/modules/weaponSystem'
 import {
   SHOP_OUTLETS,
   buildBusDispatchJob,
-  generateCompatibleAlertPool,
+  generateCompatibleAlertPoolForVehicle,
   getDriverLevel,
+  isOfferCompatibleWithVehicle,
   loadDispatchSave,
   saveDispatchSave,
   type ActiveDispatchJob,
@@ -106,6 +150,23 @@ import {
   type JoystickConfig,
   type MoveVecState,
 } from './src/components/BgmiJoystick'
+import { CombatSettingsModal } from './src/components/CombatSettingsModal'
+import {
+  loadCombatSettings,
+  saveCombatSettings,
+  type CombatSettings,
+} from './src/modules/combatSettings'
+import {
+  DEFAULT_FREE_ROAM_PARK,
+  DEFAULT_FREE_ROAM_SPAWN,
+  findHospitalSpawn,
+  findPoliceStationSpawn,
+  findSafeParkingPos,
+  findSafeSpawnPos,
+  loadLastParkedVehicle,
+  saveLastParkedVehicle,
+  type PoliceStationSpawn,
+} from './src/modules/safeSpawn'
 import type { RoadPreviewState } from './src/components/CustomRoadsLayer'
 import { getKarnatakaSurfaceY } from './karnatakaWorld'
 import { CityBuilderCamera } from './src/components/CityBuilderCamera'
@@ -453,18 +514,84 @@ export default function App() {
   const [dispatchSave, setDispatchSave] = useState<DispatchSave>(() => loadDispatchSave())
   const [activeDispatch, setActiveDispatch] = useState<ActiveDispatchJob | null>(null)
   const [phoneOpen, setPhoneOpen] = useState(false)
-  const [phoneInitialTab, setPhoneInitialTab] = useState<'rides' | 'food' | 'bus' | 'bank' | 'wallet' | undefined>(undefined)
+  const [phoneInitialTab, setPhoneInitialTab] = useState<PhoneTab | undefined>(undefined)
   const [towModalOpen, setTowModalOpen] = useState(false)
   const [towingActive, setTowingActive] = useState(false)
   const [towCooldownLeft, setTowCooldownLeft] = useState(0)
   const [jobAlertOffer, setJobAlertOffer] = useState<DispatchOffer | null>(null)
   const [onFoot, setOnFoot] = useState(false)
-  const [footSpawn, setFootSpawn] = useState<[number, number]>([0, 12])
-  const [parkedVehPos, setParkedVehPos] = useState<[number, number]>([0, 10])
+  const [footSpawn, setFootSpawn] = useState<[number, number]>(() => {
+    const lp = loadLastParkedVehicle()
+    return lp ? [lp.x + 2.2, lp.z + 1.5] : DEFAULT_FREE_ROAM_SPAWN
+  })
+  const [parkedVehPos, setParkedVehPos] = useState<[number, number]>(() => {
+    const lp = loadLastParkedVehicle()
+    return lp ? [lp.x, lp.z] : DEFAULT_FREE_ROAM_PARK
+  })
+  const [parkedVehYaw, setParkedVehYaw] = useState<number>(() => {
+    const lp = loadLastParkedVehicle()
+    return lp ? lp.yaw : 0
+  })
+  const [combatSettings, setCombatSettings] = useState<CombatSettings>(() => loadCombatSettings())
+  const [combatSettingsOpen, setCombatSettingsOpen] = useState(false)
+  const [customLayout, setCustomLayout] = useState<CustomControlsLayout>(() => getActiveCustomLayout())
+  const vpSize = useViewportSize()
+  useEffect(() => subscribeCustomLayout(setCustomLayout), [])
+  const [controlEditorOpen, setControlEditorOpen] = useState(false)
+  const [timeSettings, setTimeSettings] = useState<TimeSettings>(() => loadTimeSettings())
+  const [istClock, setIstClock] = useState<IstClockSnapshot>(() => sampleIstClock(loadTimeSettings()))
+  const arrestInProgressRef = useRef(false)
+  useEffect(() => {
+    saveCombatSettings(combatSettings)
+  }, [combatSettings])
+  useEffect(() => {
+    saveTimeSettings(timeSettings)
+    setIstClock(sampleIstClock(timeSettings))
+  }, [timeSettings])
+  useEffect(() => {
+    if (phoneOpen || controlEditorOpen || pauseMenu) {
+      keys.current.clear()
+      steerWheel.current = null
+      window.dispatchEvent(new CustomEvent('playeraction', { detail: 'ACT_FIRE_UP' }))
+    }
+  }, [phoneOpen, controlEditorOpen, pauseMenu])
+  useEffect(() => {
+    const onWinBlur = () => {
+      keys.current.clear()
+      steerWheel.current = null
+      window.dispatchEvent(new CustomEvent('playeraction', { detail: 'ACT_FIRE_UP' }))
+    }
+    window.addEventListener('blur', onWinBlur)
+    return () => window.removeEventListener('blur', onWinBlur)
+  }, [])
+  const [spawnYaw, setSpawnYaw] = useState<number | null>(null)
+  const [hijackedVehDef, setHijackedVehDef] = useState<VehicleDef | null>(null)
+  const [activeAiVehId, setActiveAiVehId] = useState<string | null>(null)
   const [activeShop, setActiveShop] = useState<ShopOutlet | null>(null)
   const [playerHp, setPlayerHp] = useState(100)
+  const [hpFlash, setHpFlash] = useState(false)
+  const prevHpRef = useRef(100)
   const [wantedLevel, setWantedLevel] = useState(0)
+  const [wantedSnap, setWantedSnap] = useState<WantedSnapshot | null>(null)
+  const [bustedNotice, setBustedNotice] = useState<{ fine: number; stationName?: string } | null>(null)
+  const [deathNotice, setDeathNotice] = useState<{ killer: string; weapon: string; hospitalName: string; bill: number } | null>(null)
+  const deathInProgressRef = useRef(false)
+  const [respawnSeq, setRespawnSeq] = useState(0)
+  const aiCabRef = useRef<AiCabSaveState>(loadAiCabState())
+  const [aiCabSnap, setAiCabSnap] = useState<AiCabSaveState>(() => ({ ...aiCabRef.current, drivers: aiCabRef.current.drivers.map((d) => ({ ...d })) }))
+  const [aiCabRenderVer, setAiCabRenderVer] = useState(0)
+  const [evadedNotice, setEvadedNotice] = useState(false)
   const [footHud, setFootHud] = useState<OnFootHud | null>(null)
+  const currentPlayerHp = Math.max(0, Math.min(100, Math.round(onFoot ? (footHud?.hp ?? playerHp) : playerHp)))
+  useEffect(() => {
+    if (currentPlayerHp < prevHpRef.current) {
+      setHpFlash(true)
+      const t = window.setTimeout(() => setHpFlash(false), 260)
+      prevHpRef.current = currentPlayerHp
+      return () => window.clearTimeout(t)
+    }
+    prevHpRef.current = currentPlayerHp
+  }, [currentPlayerHp])
   useEffect(() => {
     saveDispatchSave(dispatchSave)
   }, [dispatchSave])
@@ -486,11 +613,15 @@ export default function App() {
   }, [bankWallet])
   const [garage, setGarage] = useState<GarageSave>(() => {
     const saved = read<Partial<GarageSave>>('blr-garage-v2', {})
-    const ownedList = saved.owned?.length ? saved.owned : DEFAULT_GARAGE.owned
+    const REMOVED_IDS = new Set(['hatchback', 'taxi', 'motorcycle', 'ext-90s-sedan'])
+    const rawOwned = saved.owned?.length ? saved.owned : DEFAULT_GARAGE.owned
+    const filteredOwned = rawOwned.filter((id) => !REMOVED_IDS.has(id))
+    const ownedList = filteredOwned.length ? filteredOwned : DEFAULT_GARAGE.owned
     const withAuto2 = ownedList.includes('auto2') ? ownedList : [...ownedList, 'auto2']
+    const savedSel = saved.selectedId && !REMOVED_IDS.has(saved.selectedId) ? saved.selectedId : DEFAULT_GARAGE.selectedId
     return {
       owned: withAuto2,
-      selectedId: saved.selectedId ?? DEFAULT_GARAGE.selectedId,
+      selectedId: savedSel,
       states: { ...DEFAULT_GARAGE.states, ...(saved.states ?? {}) },
       jobs: { ...DEFAULT_GARAGE.jobs, ...(saved.jobs ?? {}) },
     }
@@ -1760,11 +1891,16 @@ export default function App() {
   }, [gfx])
 
   useEffect(() => {
-    if (!cycle || paused || appHidden) return
-    const order = Object.keys(TIMES) as Time[]
-    const id = setInterval(() => setTime((t) => order[(order.indexOf(t) + 1) % order.length]), 45000)
+    if (appHidden) return
+    const tick = () => {
+      const snap = sampleIstClock(timeSettings)
+      setIstClock(snap)
+      setTime((prev) => (prev === snap.coarseLabel ? prev : snap.coarseLabel))
+    }
+    tick()
+    const id = setInterval(tick, 1000)
     return () => clearInterval(id)
-  }, [cycle, paused, appHidden])
+  }, [timeSettings, appHidden])
 
   const tiles = useMemo<Item[]>(() => all.map((p) => ({ p: [p.x, 0.22, p.z], s: [6, 0.08, 6], c: '#b5835a' })), [all])
   const lodDist = useMemo(() => getLodDistance(gfx), [gfx.viewDistance])
@@ -2645,6 +2781,12 @@ export default function App() {
   const handleAcceptOffer = useCallback(
     (offer: DispatchOffer) => {
       if (pendingPayment) return
+      const curDef = getVehicleDef(freeVehicleId ?? garage.selectedId)
+      if (job && !isOfferCompatibleWithVehicle(curDef, offer.kind)) {
+        // Ignore mismatched stale alert if player switched to an incompatible vehicle
+        setJobAlertOffer(null)
+        return
+      }
       const next: ActiveDispatchJob = {
         ...offer,
         acceptedAt: Date.now(),
@@ -2656,16 +2798,18 @@ export default function App() {
       setJobAlertOffer(null)
       setPhoneOpen(false)
       if (!job) {
-        const prefCat = offer.kind === 'CarTaxi' ? 'car' : offer.kind === 'Auto' ? 'auto' : 'bike'
         const prefVid =
-          garage.owned.find((id) => getVehicleDef(id).category === prefCat) ??
-          VEHICLE_CATALOG.find((v) => v.category === prefCat)?.id ??
+          garage.owned.find((id) => isOfferCompatibleWithVehicle(getVehicleDef(id), offer.kind)) ??
+          VEHICLE_CATALOG.find((v) => isOfferCompatibleWithVehicle(v, offer.kind))?.id ??
           'auto'
         start('Free', prefVid)
       }
+      if (offer.triggersPoliceChase) {
+        emitPoliceOffence('high_risk_job', offer.pickup[0], offer.pickup[1])
+      }
       soundEngine.playCashChime()
     },
-    [job, garage.owned, start, pendingPayment],
+    [job, freeVehicleId, garage.selectedId, garage.owned, start, pendingPayment],
   )
 
   const handleStartBusRoute = useCallback(
@@ -2675,7 +2819,9 @@ export default function App() {
       setActiveDispatch(next)
       setJobAlertOffer(null)
       setPhoneOpen(false)
-      const busId = garage.owned.find((id) => getVehicleDef(id).category === 'bus') ?? 'citybus'
+      const busId =
+        garage.owned.find((id) => isOfferCompatibleWithVehicle(getVehicleDef(id), 'Bus')) ??
+        'citybus'
       start('Free', busId, next.pickup)
       soundEngine.playCashChime()
     },
@@ -2701,10 +2847,12 @@ export default function App() {
     const id = setInterval(() => {
       const lvl = getDriverLevel(dispatchSave)
       const seed = Math.floor(Date.now() / 1000)
-      const curCat = getVehicleDef(freeVehicleId ?? garage.selectedId).category
-      const pool = generateCompatibleAlertPool(curCat, lvl, seed)
+      const curDef = getVehicleDef(freeVehicleId ?? garage.selectedId)
+      const pool = generateCompatibleAlertPoolForVehicle(curDef, lvl, seed)
       if (pool.length > 0) {
         setJobAlertOffer(pool[seed % pool.length])
+      } else {
+        setJobAlertOffer(null)
       }
     }, 35000)
     return () => clearInterval(id)
@@ -2829,24 +2977,379 @@ export default function App() {
   }, [triggerDriveKey])
 
   const handleExitVehicle = useCallback(
-    (pos: [number, number]) => {
-      if (hud?.me) setParkedVehPos(hud.me)
-      else setParkedVehPos([0, 10])
-      setFootSpawn(pos)
+    (pos: [number, number], meta?: { vehPos: [number, number]; yaw: number }) => {
+      const rawVehPos: [number, number] = meta?.vehPos
+        ? meta.vehPos
+        : hud?.me
+          ? hud.me
+          : DEFAULT_FREE_ROAM_PARK
+      const rawYaw = typeof meta?.yaw === 'number'
+        ? meta.yaw
+        : typeof hud?.heading === 'number'
+          ? hud.heading
+          : 0
+      const safePlayer = findSafeSpawnPos(pos[0], pos[1], 0.45, activeWorldBuilt, owned)
+      const vehDef = hijackedVehDef ?? activeVehicle
+      const safeVeh = findSafeParkingPos(
+        rawVehPos[0],
+        rawVehPos[1],
+        rawYaw,
+        Math.max(1.0, (vehDef.width || 2.0) * 0.52),
+        Math.max(1.8, (vehDef.length || 4.0) * 0.52),
+        safePlayer,
+      )
+      setParkedVehPos(safeVeh)
+      setParkedVehYaw(rawYaw)
+      setFootSpawn(safePlayer)
+      saveLastParkedVehicle({
+        vehicleId: vehDef.id,
+        x: safeVeh[0],
+        z: safeVeh[1],
+        yaw: rawYaw,
+        label: vehDef.name,
+        paintHex: hijackedVehDef ? 'stock' : activeVehicleState.paint,
+        updatedAt: Date.now(),
+      })
       keys.current.clear()
       steerWheel.current = null
       setOnFoot(true)
     },
-    [hud?.me],
+    [hud?.me, hud?.heading, activeWorldBuilt, owned, hijackedVehDef, activeVehicle, activeVehicleState.paint],
   )
 
   const handleEnterVehicle = useCallback(() => {
+    const vehDef = hijackedVehDef ?? activeVehicle
+    const safeVeh = findSafeParkingPos(
+      parkedVehPos[0],
+      parkedVehPos[1],
+      parkedVehYaw,
+      Math.max(1.0, (vehDef.width || 2.0) * 0.52),
+      Math.max(1.8, (vehDef.length || 4.0) * 0.52),
+    )
     keys.current.clear()
     steerWheel.current = null
+    setParkedVehPos(safeVeh)
+    setSpawnYaw(parkedVehYaw)
     setOnFoot(false)
-    if (!job) start('Free', undefined, parkedVehPos)
-    else setSpawnAt(parkedVehPos)
-  }, [job, parkedVehPos, start])
+    if (!job) start('Free', undefined, safeVeh)
+    else setSpawnAt(safeVeh)
+  }, [job, parkedVehPos, parkedVehYaw, hijackedVehDef, activeVehicle, start])
+
+  const handleEnterAiVehicle = useCallback(
+    (ai: AiInteractableVehicle) => {
+      // Prevent duplicate AI vehicle/driver by marking it hijacked immediately
+      trafficBus.hijackedAiIds.add(ai.id)
+      // Release previous hijacked AI vehicle if player switched to a different one
+      if (activeAiVehId && activeAiVehId !== ai.id) {
+        trafficBus.hijackedAiIds.delete(activeAiVehId)
+      }
+      const nextDef = resolveAiVehicleToDef(ai)
+      setActiveAiVehId(ai.id)
+      setHijackedVehDef(nextDef)
+      setParkedVehPos([ai.x, ai.z])
+      setParkedVehYaw(ai.heading)
+      setSpawnYaw(ai.heading)
+      saveLastParkedVehicle({
+        vehicleId: nextDef.id,
+        x: ai.x,
+        z: ai.z,
+        yaw: ai.heading,
+        label: nextDef.name,
+        updatedAt: Date.now(),
+      })
+      keys.current.clear()
+      steerWheel.current = null
+      setOnFoot(false)
+      if (!job) start('Free', undefined, [ai.x, ai.z])
+      else setSpawnAt([ai.x, ai.z])
+      emitPoliceOffence(ai.isPolice ? 'hijack_police' : 'hijack_civilian', ai.x, ai.z)
+    },
+    [activeAiVehId, job, start],
+  )
+
+  const handleBusted = useCallback(
+    (fine: number) => {
+      if (arrestInProgressRef.current) return
+      arrestInProgressRef.current = true
+      const recovery = findPoliceStationSpawn(
+        [footHud?.x ?? hud?.me?.[0] ?? 0, footHud?.z ?? hud?.me?.[1] ?? 0],
+        activeWorldBuilt,
+        owned,
+      )
+      setBustedNotice({ fine, stationName: recovery.station.name })
+      const stats = loadWantedStats()
+      stats.timesBusted += 1
+      stats.totalFinesPaid += fine
+      stats.highestStars = Math.max(stats.highestStars, wantedLevel)
+      saveWantedStats(stats)
+      setBankWallet((bw) => {
+        const payCash = Math.min(bw.cashBalance, fine)
+        const payBank = Math.max(0, fine - payCash)
+        return {
+          ...bw,
+          cashBalance: Math.max(0, bw.cashBalance - payCash),
+          bankBalance: Math.max(0, bw.bankBalance - payBank),
+        }
+      })
+      keys.current.clear()
+      steerWheel.current = null
+      window.setTimeout(() => {
+        const safePlayer = recovery.pos
+        const safeVeh = findSafeParkingPos(
+          safePlayer[0] + 4.8,
+          safePlayer[1] - 2.2,
+          0,
+          Math.max(1.0, (activeVehicle.width || 2.0) * 0.52),
+          Math.max(1.8, (activeVehicle.length || 4.0) * 0.52),
+          safePlayer,
+        )
+        setWantedLevel(0)
+        setWantedSnap(null)
+        setBustedNotice(null)
+        setPlayerHp(100)
+        setFootSpawn(safePlayer)
+        setParkedVehPos(safeVeh)
+        setParkedVehYaw(0)
+        setSpawnYaw(0)
+        saveLastParkedVehicle({
+          vehicleId: activeVehicle.id,
+          x: safeVeh[0],
+          z: safeVeh[1],
+          yaw: 0,
+          label: activeVehicle.name,
+          paintHex: activeVehicleState.paint,
+          updatedAt: Date.now(),
+        })
+        if (activeAiVehId) {
+          trafficBus.hijackedAiIds.delete(activeAiVehId)
+          setActiveAiVehId(null)
+          setHijackedVehDef(null)
+        }
+        keys.current.clear()
+        steerWheel.current = null
+        arrestInProgressRef.current = false
+      }, 3200)
+    },
+    [activeAiVehId, wantedLevel, activeWorldBuilt, owned, activeVehicle, activeVehicleState.paint, footHud?.x, footHud?.z, hud?.me],
+  )
+
+  const handlePlayerDeath = useCallback(
+    (killer: string, weapon: string) => {
+      if (deathInProgressRef.current || arrestInProgressRef.current) return
+      deathInProgressRef.current = true
+      const recovery = findHospitalSpawn(
+        [footHud?.x ?? hud?.me?.[0] ?? 0, footHud?.z ?? hud?.me?.[1] ?? 0],
+        activeWorldBuilt,
+        owned,
+      )
+      // Reasonable hospital recovery bill (never wipes out player wallet)
+      const bill = Math.min(250, Math.max(0, Math.round(bankWallet.cashBalance * 0.08)))
+      setDeathNotice({ killer, weapon, hospitalName: recovery.hospital.name, bill })
+      if (bill > 0) {
+        setBankWallet((bw) => ({
+          ...bw,
+          cashBalance: Math.max(0, bw.cashBalance - bill),
+        }))
+      }
+      keys.current.clear()
+      steerWheel.current = null
+      window.setTimeout(() => {
+        const safePlayer = recovery.pos
+        const safeVeh = findSafeParkingPos(
+          safePlayer[0] + 5.2,
+          safePlayer[1] - 2.4,
+          0,
+          Math.max(1.0, (activeVehicle.width || 2.0) * 0.52),
+          Math.max(1.8, (activeVehicle.length || 4.0) * 0.52),
+          safePlayer,
+        )
+        setWantedLevel(0)
+        setWantedSnap(null)
+        setDeathNotice(null)
+        setPlayerHp(100)
+        setFootSpawn(safePlayer)
+        setParkedVehPos(safeVeh)
+        setParkedVehYaw(0)
+        setSpawnYaw(0)
+        setOnFoot(true)
+        setRespawnSeq((s) => s + 1)
+        saveLastParkedVehicle({
+          vehicleId: activeVehicle.id,
+          x: safeVeh[0],
+          z: safeVeh[1],
+          yaw: 0,
+          label: activeVehicle.name,
+          paintHex: activeVehicleState.paint,
+          updatedAt: Date.now(),
+        })
+        if (activeAiVehId) {
+          trafficBus.hijackedAiIds.delete(activeAiVehId)
+          setActiveAiVehId(null)
+          setHijackedVehDef(null)
+        }
+        keys.current.clear()
+        steerWheel.current = null
+        deathInProgressRef.current = false
+      }, 3000)
+    },
+    [activeAiVehId, activeWorldBuilt, owned, activeVehicle, activeVehicleState.paint, bankWallet.cashBalance, footHud?.x, footHud?.z, hud?.me],
+  )
+
+  const syncAiCabSnapshot = useCallback((bumpFleet = false) => {
+    const cur = aiCabRef.current
+    setAiCabSnap({
+      ...cur,
+      drivers: cur.drivers.map((d) => ({ ...d })),
+    })
+    if (bumpFleet) {
+      saveAiCabState(cur)
+      setAiCabRenderVer((v) => v + 1)
+    }
+  }, [])
+
+  const handleHireAiDriver = useCallback((driverId: string) => {
+    const prof = getDriverProfile(driverId)
+    if (!prof) return
+    const totalAvail = bankWallet.cashBalance + bankWallet.bankBalance
+    if (totalAvail < prof.hireFee) {
+      setEmsNotice(`Need ₹${prof.hireFee} to hire ${prof.name}.`)
+      window.setTimeout(() => setEmsNotice(''), 2600)
+      return
+    }
+    const res = hireAiDriver(aiCabRef.current, driverId)
+    if (!res.ok) return
+    setBankWallet((bw) => {
+      const fromCash = Math.min(bw.cashBalance, prof.hireFee)
+      const fromBank = Math.max(0, prof.hireFee - fromCash)
+      return {
+        ...bw,
+        cashBalance: Math.max(0, bw.cashBalance - fromCash),
+        bankBalance: Math.max(0, bw.bankBalance - fromBank),
+      }
+    })
+    aiCabRef.current = res.state
+    syncAiCabSnapshot(true)
+    setEmsNotice(`Hired ${prof.name} for your cab fleet!`)
+    window.setTimeout(() => setEmsNotice(''), 2600)
+  }, [bankWallet.cashBalance, bankWallet.bankBalance, syncAiCabSnapshot])
+
+  const handleAssignAiVehicle = useCallback((driverId: string, vehicleId: string | null) => {
+    const res = assignAiCabVehicle(aiCabRef.current, driverId, vehicleId, owned)
+    if (!res.ok) {
+      if (res.reason) {
+        setEmsNotice(res.reason)
+        window.setTimeout(() => setEmsNotice(''), 2600)
+      }
+      return
+    }
+    aiCabRef.current = res.state
+    syncAiCabSnapshot(true)
+  }, [owned, syncAiCabSnapshot])
+
+  const handleToggleAiDriverPause = useCallback((driverId: string, pausedFlag: boolean) => {
+    aiCabRef.current = setAiDriverPaused(aiCabRef.current, driverId, pausedFlag)
+    syncAiCabSnapshot(true)
+  }, [syncAiCabSnapshot])
+
+  const handleRemoveAiDriver = useCallback((driverId: string) => {
+    aiCabRef.current = removeAiDriver(aiCabRef.current, driverId)
+    syncAiCabSnapshot(true)
+  }, [syncAiCabSnapshot])
+
+  const handleReplaceAiDriver = useCallback((oldDriverId: string, newDriverId: string) => {
+    const res = replaceAiDriver(aiCabRef.current, oldDriverId, newDriverId)
+    if (!res.ok) return
+    aiCabRef.current = res.state
+    syncAiCabSnapshot(true)
+  }, [syncAiCabSnapshot])
+
+  const handleCollectAiEarnings = useCallback(() => {
+    const res = collectAllAiCabEarnings(aiCabRef.current)
+    aiCabRef.current = res.state
+    if (res.amount > 0) {
+      setBankWallet((bw) => ({
+        ...bw,
+        bankBalance: bw.bankBalance + res.amount,
+      }))
+      setEmsNotice(`Collected ₹${res.amount} from AI Cab Service!`)
+      window.setTimeout(() => setEmsNotice(''), 2600)
+    }
+    syncAiCabSnapshot(true)
+  }, [syncAiCabSnapshot])
+
+  const handleSpawnVehicleNearPlayer = useCallback(
+    (vehicleId: string) => {
+      const def = getVehicleDef(vehicleId)
+      handleSelectVehicle(vehicleId)
+      setHijackedVehDef(null)
+      setActiveAiVehId(null)
+      const anchorX = onFoot ? (footHud?.x ?? footSpawn[0]) : (hud?.me?.[0] ?? parkedVehPos[0])
+      const anchorZ = onFoot ? (footHud?.z ?? footSpawn[1]) : (hud?.me?.[1] ?? parkedVehPos[1])
+      const yaw = onFoot ? (footHud?.yaw ?? 0) : (hud?.heading ?? 0)
+      const safeVeh = findSafeParkingPos(
+        anchorX + Math.sin(yaw) * 4.5,
+        anchorZ + Math.cos(yaw) * 4.5,
+        yaw,
+        Math.max(1.0, (def.width || 2.0) * 0.52),
+        Math.max(1.8, (def.length || 4.0) * 0.52),
+        [anchorX, anchorZ],
+      )
+      setParkedVehPos(safeVeh)
+      setParkedVehYaw(yaw)
+      setSpawnYaw(yaw)
+      saveLastParkedVehicle({
+        vehicleId: def.id,
+        x: safeVeh[0],
+        z: safeVeh[1],
+        yaw,
+        label: def.name,
+        paintHex: activeVehicleState.paint,
+        updatedAt: Date.now(),
+      })
+      if (!onFoot) {
+        start('Free', def.id, safeVeh)
+      }
+    },
+    [handleSelectVehicle, onFoot, footHud?.x, footHud?.z, footHud?.yaw, footSpawn, hud?.me, hud?.heading, parkedVehPos, activeVehicleState.paint, start],
+  )
+
+  const handleStoreVehicle = useCallback(() => {
+    setHijackedVehDef(null)
+    setActiveAiVehId(null)
+    if (!onFoot) {
+      const safeP = findSafeSpawnPos(hud?.me?.[0] ?? 0, hud?.me?.[1] ?? 12, 0.55, activeWorldBuilt, owned)
+      setFootSpawn(safeP)
+      setOnFoot(true)
+    }
+    setEmsNotice(`${activeVehicle.name} stored in garage.`)
+    window.setTimeout(() => setEmsNotice(''), 2600)
+  }, [onFoot, hud?.me, activeWorldBuilt, owned, activeVehicle.name])
+
+  const handleRespawnPoliceStation = useCallback(
+    (station: PoliceStationSpawn) => {
+      const idx = station.id === 'ps-shivajinagar-traffic' ? 1 : 0
+      const rec = findPoliceStationSpawn(idx, activeWorldBuilt, owned)
+      const safeVeh = findSafeParkingPos(rec.pos[0] + 4.8, rec.pos[1] - 2.0, 0, 1.15, 2.2, rec.pos)
+      setWantedLevel(0)
+      setWantedSnap(null)
+      setPlayerHp(100)
+      setFootSpawn(rec.pos)
+      setParkedVehPos(safeVeh)
+      setParkedVehYaw(0)
+      setOnFoot(true)
+      setEmsNotice(`Respawned safely at ${rec.station.name}`)
+      window.setTimeout(() => setEmsNotice(''), 3000)
+    },
+    [activeWorldBuilt, owned],
+  )
+
+  const handleEvaded = useCallback(() => {
+    setEvadedNotice(true)
+    const stats = loadWantedStats()
+    stats.timesEscaped += 1
+    saveWantedStats(stats)
+    window.setTimeout(() => setEvadedNotice(false), 3200)
+  }, [])
 
   const handleNpcReact = useCallback((kind: 'dance' | 'fight' | 'talk', x: number, z: number) => {
     world.disturbance = { kind, x, z, until: clock.t + (kind === 'dance' ? 5.0 : 3.0) }
@@ -2902,6 +3405,7 @@ export default function App() {
           <>
             <Atmosphere
               time={time}
+              istClock={istClock}
               weather={weather}
               shadows={shadowsOn}
               shadowMapSize={gfx.shadowResolution || 512}
@@ -2918,6 +3422,26 @@ export default function App() {
               trafficDensity={gfx.trafficDensity}
               npcDensity={gfx.pedestrianDensity}
               timeOfDay={time}
+            />
+            <PoliceWantedLayer
+              wantedStars={wantedLevel}
+              onWantedStarsChange={setWantedLevel}
+              onSnapshot={setWantedSnap}
+              onBusted={handleBusted}
+              onEvaded={handleEvaded}
+              playerOnFoot={onFoot}
+              paused={simPaused || phoneOpen || controlEditorOpen || !!activeShop || showroomOpen || careerOpen || companyOpen || !!bustedNotice || !!deathNotice}
+            />
+            <AiCabFleetLayer
+              fleetStateRef={aiCabRef}
+              renderVersion={aiCabRenderVer}
+              paused={simPaused || phoneOpen || controlEditorOpen || !!activeShop || showroomOpen || careerOpen || companyOpen}
+              onTripCompleted={(ev) => {
+                saveAiCabState(aiCabRef.current)
+                setEmsNotice(`${ev.driverName} completed a cab ride (+₹${ev.ownerEarned} ready)`)
+                window.setTimeout(() => setEmsNotice(''), 2400)
+              }}
+              onSnapshotDirty={() => syncAiCabSnapshot(false)}
             />
           </>
         ) : (
@@ -2984,21 +3508,24 @@ export default function App() {
             <OpenWorldPlayer
               spawnPos={footSpawn}
               parkedVehiclePos={parkedVehPos}
+              parkedVehicleLabel={(hijackedVehDef ?? activeVehicle).name}
               built={activeWorldBuilt}
               owned={owned}
               keys={keys}
-              paused={simPaused || phoneOpen || !!activeShop || showroomOpen || careerOpen || companyOpen}
+              paused={simPaused || phoneOpen || controlEditorOpen || !!activeShop || showroomOpen || careerOpen || companyOpen || combatSettingsOpen}
+              arrested={!!bustedNotice}
+              combatSettings={combatSettings}
               hp={playerHp}
               onHpChange={setPlayerHp}
               wanted={wantedLevel}
               onWantedChange={setWantedLevel}
               onHud={setFootHud}
               onEnterVehicle={handleEnterVehicle}
+              onEnterAiVehicle={handleEnterAiVehicle}
               onOpenShop={(shop) => setActiveShop(shop)}
-              onDrownRespawn={() => {
-                setFootSpawn([0, 12])
-                setParkedVehPos([0, 10])
-              }}
+              onDrownRespawn={() => handlePlayerDeath('Deep Water', 'Drowning')}
+              onPlayerDeath={handlePlayerDeath}
+              respawnSeq={respawnSeq}
               onNpcReact={handleNpcReact}
               moveVecRef={moveVecRef}
               onWalkDelta={(m) =>
@@ -3008,38 +3535,36 @@ export default function App() {
                 updateOfflineStats((s) => ({ ...s, world: { ...s.world, characterInteractions: s.world.characterInteractions + 1 } }), true)
               }
             />
-            {/* Simple Parked Vehicle Marker so player always spots their car/auto/bus */}
-            <group position={[parkedVehPos[0], 0.35, parkedVehPos[1]]}>
-              <mesh position={[0, 0.8, 0]}>
-                <boxGeometry args={[activeVehicle.width, activeVehicle.height * 0.65, activeVehicle.length]} />
-                <meshStandardMaterial color={activeVehicle.defaultColor} roughness={0.35} metalness={0.25} />
-              </mesh>
-              <mesh position={[0, 2.5, 0]}>
-                <octahedronGeometry args={[0.38, 0]} />
-                <meshBasicMaterial color="#facc15" />
-              </mesh>
-            </group>
+            {/* Exact Real GLB Parked Vehicle (never swaps to a box placeholder!) */}
+            <ParkedVehicleMesh
+              vehicleDef={hijackedVehDef ?? activeVehicle}
+              paint={hijackedVehDef ? 'stock' : activeVehicleState.paint}
+              position={parkedVehPos}
+              yaw={parkedVehYaw}
+              showMarker={true}
+            />
           </>
         ) : job ? (
           <Drive
-            key={`${job}-${activeVehicle.id}-${spawnAt ? `${spawnAt[0]}_${spawnAt[1]}` : 'home'}`}
+            key={`${job}-${(hijackedVehDef ?? activeVehicle).id}-${spawnAt ? `${spawnAt[0]}_${spawnAt[1]}` : 'home'}`}
             job={job}
             spawnAt={spawnAt}
+            spawnYaw={spawnYaw}
             weather={weather}
             reflectionQuality={gfx.reflectionQuality}
             ambientOcclusion={gfx.ambientOcclusion}
             physicsQuality={gfx.physicsQuality}
             cameraSensitivity={gfx.cameraSensitivity}
             cameraShake={gfx.cameraShake}
-            vehicleDef={activeVehicle}
-            vehicleState={activeVehicleState}
+            vehicleDef={hijackedVehDef ?? activeVehicle}
+            vehicleState={hijackedVehDef ? { ...DEFAULT_VEHICLE_STATE } : activeVehicleState}
             preferredCam={playerPrefs.preferredCam}
             manualDest={manualDest}
             onClearManualDest={() => setManualDest(null)}
             onNavState={setNavSnapshot}
             navVoiceEnabled={playerPrefs.navVoiceEnabled}
             navVoiceVolume={playerPrefs.navVoiceVolume}
-            paused={simPaused || showroomOpen || careerOpen || companyOpen || phoneOpen || !!activeShop || !!pendingPayment || towModalOpen || towingActive}
+            paused={simPaused || showroomOpen || careerOpen || companyOpen || phoneOpen || controlEditorOpen || !!activeShop || !!pendingPayment || towModalOpen || towingActive || !!bustedNotice}
             keys={keys}
             steerWheel={steerWheel}
             built={activeWorldBuilt}
@@ -3056,7 +3581,7 @@ export default function App() {
             onExitVehicle={handleExitVehicle}
             collisionRealism={gfx.collisionRealism}
             accidentDamage={gfx.accidentDamage}
-            vehicleLivery={vehicleLiveries[activeVehicle.id]}
+            vehicleLivery={hijackedVehDef ? undefined : vehicleLiveries[activeVehicle.id]}
             onCollisionEvent={(ev) => {
               updateOfflineStats(
                 (s) => ({
@@ -3181,7 +3706,26 @@ export default function App() {
             steerWheel.current = null
             setPhoneOpen(true)
           }}
+          onOpenMap={() => {
+            keys.current.clear()
+            steerWheel.current = null
+            setFullMapOpen(true)
+          }}
+          onOpenJobs={() => {
+            keys.current.clear()
+            steerWheel.current = null
+            setPhoneInitialTab('jobs')
+            setPhoneOpen(true)
+          }}
+          onOpenSettings={() => {
+            keys.current.clear()
+            steerWheel.current = null
+            setCombatSettingsOpen(true)
+          }}
           phoneAlert={!!jobAlertOffer}
+          vehicleLayout={customLayout.vehicle}
+          hudLayout={customLayout.hud}
+          vpSize={vpSize}
         />
       )}
 
@@ -3192,13 +3736,44 @@ export default function App() {
         visible={!menu && !pauseMenu && !onFoot && !showroomOpen && !phoneOpen && !careerOpen && !companyOpen && (!!hud?.fpp || !!hud?.pax)}
       />
 
-      {/* On-Foot GTA-style Character HUD, Swimming Oxygen, Wanted Stars & Contextual Action Buttons */}
-      {onFoot && !menu && !pauseMenu && !phoneOpen && !activeShop && (
+      {/* On-Foot GTA-style Character HUD, Swimming Oxygen, Wanted Stars & Synced Action Buttons */}
+      {onFoot && !menu && !pauseMenu && !phoneOpen && !activeShop && !controlEditorOpen && (() => {
+        const isArmed = Boolean(footHud && footHud.weaponId !== 'unarmed')
+        const activeJoystick = isArmed ? customLayout.combat.joystick : customLayout.onFoot.joystick
+        const activeSprint = customLayout.onFoot.sprint
+        const activeCrouch = isArmed ? customLayout.combat.crouch : customLayout.onFoot.crouch
+        const activeJump = isArmed ? customLayout.combat.jump : customLayout.onFoot.jump
+        const activeFight = isArmed ? customLayout.combat.fight : customLayout.onFoot.fight
+        const activeInteract = customLayout.onFoot.interact
+        const activeWeaponSwitch = isArmed ? customLayout.combat.weaponSwitch : customLayout.onFoot.weaponSwitch
+        const activeAim = customLayout.combat.aim
+        const activeFire = customLayout.combat.fire
+        const activeReload = customLayout.combat.reload
+        const activeJobs = customLayout.onFoot.jobs
+        const activeMap = isArmed ? customLayout.combat.map : customLayout.onFoot.map
+        const activeSettings = customLayout.onFoot.settings
+        const activePhone = isArmed ? customLayout.combat.phone : customLayout.onFoot.phone
+        const activePause = customLayout.onFoot.pause
+
+        const jobsRes = resolveControlPlacement(activeJobs, vpSize.w, vpSize.h)
+        const mapRes = resolveControlPlacement(activeMap, vpSize.w, vpSize.h)
+        const settingsRes = resolveControlPlacement(activeSettings, vpSize.w, vpSize.h)
+        const phoneRes = resolveControlPlacement(activePhone, vpSize.w, vpSize.h)
+        const pauseRes = resolveControlPlacement(activePause, vpSize.w, vpSize.h)
+        const weaponRes = resolveControlPlacement(activeWeaponSwitch, vpSize.w, vpSize.h)
+        const reloadRes = resolveControlPlacement(activeReload, vpSize.w, vpSize.h)
+        const aimRes = resolveControlPlacement(activeAim, vpSize.w, vpSize.h)
+        const fireRes = resolveControlPlacement(activeFire, vpSize.w, vpSize.h)
+        const crouchRes = resolveControlPlacement(activeCrouch, vpSize.w, vpSize.h)
+        const interactRes = resolveControlPlacement(activeInteract, vpSize.w, vpSize.h)
+        const jumpRes = resolveControlPlacement(activeJump, vpSize.w, vpSize.h)
+        const fightRes = resolveControlPlacement(activeFight, vpSize.w, vpSize.h)
+
+        return (
         <div className="pointer-events-none fixed inset-0 z-20 select-none">
-          {/* Top Status Strip: HP, O2 when swimming, Wanted Stars & Water Depth */}
-          <div className="pointer-events-auto fixed left-2 right-2 top-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-black/65 px-3 py-1.5 text-xs text-white shadow">
-              <span className="font-black text-emerald-300">HP {footHud?.hp ?? playerHp}</span>
+          {/* Compact Top-Left Action / Oxygen / Water Status Badge */}
+          <div className="pointer-events-none fixed left-2 top-2 flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-black/55 px-2.5 py-1 text-[11px] text-white shadow">
               {footHud && footHud.oxygen < 98 && (
                 <span className="font-black text-cyan-300">O₂ {footHud.oxygen}%</span>
               )}
@@ -3207,30 +3782,97 @@ export default function App() {
                   🏊 {footHud.waterBody} ({footHud.waterDepth}m)
                 </span>
               )}
-              <span className="text-[11px] uppercase text-amber-300">{footHud?.action ?? 'idle'}</span>
+              <span className="text-[10px] font-bold uppercase text-amber-300">{footHud?.action ?? 'idle'}</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              {wantedLevel > 0 && (
-                <div className="rounded-xl border border-rose-400/60 bg-rose-950/90 px-2.5 py-1 text-xs font-black text-amber-300">
-                  {'★'.repeat(wantedLevel)}{'☆'.repeat(Math.max(0, 3 - wantedLevel))}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setPhoneOpen(true)}
-                className="rounded-xl border border-white/25 bg-black/60 px-2.5 py-1.5 text-xs font-bold text-white"
+            {wantedLevel > 0 && (
+              <div
+                className={`rounded-xl border px-2.5 py-1 text-xs font-black shadow-lg ${
+                  wantedSnap?.phase === 'escaping'
+                    ? 'border-amber-300/70 bg-amber-950/90 text-amber-200 animate-pulse'
+                    : 'border-rose-400/80 bg-gradient-to-r from-rose-950/95 via-black/85 to-blue-950/95 text-amber-300'
+                }`}
               >
-                📱
-              </button>
-              <button
-                type="button"
-                onClick={() => setPauseMenu('pause')}
-                className="rounded-xl border border-white/25 bg-black/60 px-2.5 py-1.5 text-xs font-bold text-white"
-              >
-                ❚❚
-              </button>
-            </div>
+                <span className="tracking-wider">
+                  {'★'.repeat(wantedLevel)}{'☆'.repeat(Math.max(0, 5 - wantedLevel))}
+                </span>
+                {wantedSnap?.phase === 'escaping' && (
+                  <span className="ml-1.5 text-[10px] font-bold text-cyan-200">
+                    ESC {Math.round(wantedSnap.escapeProgress * 100)}%
+                  </span>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Independently Positioned Top HUD Buttons (1:1 synced with editor) */}
+          {isControlVisible(activeJobs) && (
+            <button
+              type="button"
+              data-hud-control="jobs"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                setPhoneInitialTab('jobs')
+                setPhoneOpen(true)
+              }}
+              style={{ ...jobsRes.style, width: jobsRes.width, height: jobsRes.height }}
+              className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-amber-300/60 bg-amber-950/85 text-[10px] font-black text-amber-200 shadow-lg active:scale-95"
+              title="Open Jobs"
+            >
+              Jobs
+            </button>
+          )}
+          {isControlVisible(activeMap) && (
+            <button
+              type="button"
+              data-hud-control="map"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setFullMapOpen(true)}
+              style={{ ...mapRes.style, width: mapRes.width, height: mapRes.height }}
+              className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-sky-300/60 bg-sky-950/85 text-[10px] font-black text-sky-100 shadow-lg active:scale-95"
+              title="Open Map"
+            >
+              Map
+            </button>
+          )}
+          {isControlVisible(activeSettings) && (
+            <button
+              type="button"
+              data-hud-control="settings"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setCombatSettingsOpen(true)}
+              style={{ ...settingsRes.style, width: settingsRes.width, height: settingsRes.height }}
+              className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-white/30 bg-black/65 text-xs font-bold text-white shadow-lg active:scale-95"
+              title="Combat & Camera Settings"
+            >
+              ⚙
+            </button>
+          )}
+          {isControlVisible(activePhone) && (
+            <button
+              type="button"
+              data-hud-control="phone"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setPhoneOpen(true)}
+              style={{ ...phoneRes.style, width: phoneRes.width, height: phoneRes.height }}
+              className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-emerald-300/60 bg-emerald-950/85 text-xs font-bold text-white shadow-lg active:scale-95"
+              title="Open Phone"
+            >
+              📱
+            </button>
+          )}
+          {isControlVisible(activePause) && (
+            <button
+              type="button"
+              data-hud-control="pause"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setPauseMenu('pause')}
+              style={{ ...pauseRes.style, width: pauseRes.width, height: pauseRes.height }}
+              className="pointer-events-auto z-30 flex items-center justify-center rounded-xl border border-white/35 bg-black/65 text-xs font-black text-white shadow-lg active:scale-95"
+              title="Pause"
+            >
+              ❚❚
+            </button>
+          )}
 
           {footHud?.statusText && (
             <div className="pointer-events-none fixed left-1/2 top-14 -translate-x-1/2 rounded-xl bg-black/75 px-3.5 py-1.5 text-xs font-bold text-amber-300 shadow-lg">
@@ -3238,78 +3880,559 @@ export default function App() {
             </div>
           )}
 
-          {/* Contextual Action Buttons (Bottom-Right) */}
-          <div className="pointer-events-auto fixed bottom-4 right-3 flex flex-wrap justify-end gap-1.5 max-w-[260px]">
-            {footHud?.nearShop && (
-              <button
-                type="button"
-                onClick={() => setActiveShop(footHud.nearShop)}
-                className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-black shadow-lg"
-              >
-                🏪 Enter {footHud.nearShop.name.split(' ')[0]}
-              </button>
-            )}
-            {footHud && footHud.nearVehicleDist < 6.5 && (
-              <button
-                type="button"
-                onClick={handleEnterVehicle}
-                className="rounded-xl bg-emerald-400 px-3 py-2 text-xs font-black text-black shadow-lg"
-              >
-                🚗 Drive
-              </button>
-            )}
+          {/* Weapon-Specific Optics & Dynamic Crosshair (only shows optic configured for active weapon) */}
+          {footHud && footHud.weaponId !== 'unarmed' && (() => {
+            const optic = footHud.opticType
+            const adsActive = footHud.aiming && footHud.aimBlend > 0.35
+            if (adsActive && optic === 'scope_4x') {
+              // Full 4× Sniper Scope Vignette (AWM)
+              return (
+                <div className="pointer-events-none fixed inset-0 z-[19] flex items-center justify-center">
+                  <div
+                    className="h-full w-full"
+                    style={{
+                      background:
+                        'radial-gradient(circle at center, transparent 0%, transparent 25%, rgba(0,0,0,0.95) 26.5%, rgba(0,0,0,0.99) 100%)',
+                    }}
+                  />
+                  <div className="absolute h-[52vmin] w-[52vmin] rounded-full border-2 border-white/60 shadow-[inset_0_0_24px_rgba(0,0,0,0.8)]">
+                    <div className="absolute inset-x-0 top-1/2 h-[1px] -translate-y-1/2 bg-white/80" />
+                    <div className="absolute inset-y-0 left-1/2 w-[1px] -translate-x-1/2 bg-white/80" />
+                    <div className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]" />
+                    <div className="absolute left-1/2 top-[60%] h-[1px] w-4 -translate-x-1/2 bg-white/80" />
+                    <div className="absolute left-1/2 top-[68%] h-[1px] w-6 -translate-x-1/2 bg-white/75" />
+                    <div className="absolute left-1/2 top-[76%] h-[1px] w-4 -translate-x-1/2 bg-white/65" />
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                      4× SCOPE
+                    </div>
+                  </div>
+                  {footHud.hitMarker && (
+                    <div
+                      className={`absolute font-black ${
+                        footHud.headshotMarker
+                          ? 'text-3xl text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.98)]'
+                          : 'text-2xl text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.95)]'
+                      }`}
+                    >
+                      {footHud.headshotMarker ? '✦' : '✕'}
+                    </div>
+                  )}
+                </div>
+              )
+            }
+            if (adsActive && optic === 'red_dot') {
+              // Holographic Red-Dot Sight (M416)
+              return (
+                <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                  <div className="relative flex h-24 w-24 items-center justify-center rounded-full border-2 border-emerald-200/45 bg-emerald-500/5">
+                    <div className="absolute left-1/2 top-1 h-2.5 w-[1px] -translate-x-1/2 bg-rose-400/75" />
+                    <div className="absolute bottom-1 left-1/2 h-2.5 w-[1px] -translate-x-1/2 bg-rose-400/75" />
+                    <div className="absolute left-1 top-1/2 h-[1px] w-2.5 -translate-y-1/2 bg-rose-400/75" />
+                    <div className="absolute right-1 top-1/2 h-[1px] w-2.5 -translate-y-1/2 bg-rose-400/75" />
+                    <div className="h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.95)]" />
+                    {footHud.hitMarker && (
+                      <div
+                        className={`absolute font-black ${
+                          footHud.headshotMarker
+                            ? 'text-2xl text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.95)]'
+                            : 'text-xl text-rose-400'
+                        }`}
+                      >
+                        {footHud.headshotMarker ? '✦' : '✕'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            }
+            if (adsActive && optic === 'iron_sight') {
+              // Crisp Iron-Sight Front/Rear Post Reticle (AKM)
+              return (
+                <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                  <div className="relative flex h-20 w-24 items-center justify-center">
+                    <div className="absolute bottom-7 left-6 h-5 w-1.5 rounded-t bg-slate-900/90 border border-white/50" />
+                    <div className="absolute bottom-7 right-6 h-5 w-1.5 rounded-t bg-slate-900/90 border border-white/50" />
+                    <div className="absolute bottom-7 left-1/2 h-4 w-1 -translate-x-1/2 rounded-t bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.85)]" />
+                    <div className="h-1 w-1 rounded-full bg-white" />
+                    {footHud.hitMarker && (
+                      <div
+                        className={`absolute font-black ${
+                          footHud.headshotMarker
+                            ? 'text-2xl text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.95)]'
+                            : 'text-xl text-rose-400'
+                        }`}
+                      >
+                        {footHud.headshotMarker ? '✦' : '✕'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            }
+            const gap = footHud.spreadPx ?? 10
+            const lineCol = footHud.hitMarker
+              ? footHud.headshotMarker
+                ? 'bg-amber-300'
+                : 'bg-rose-400'
+              : footHud.aiming
+                ? 'bg-emerald-300'
+                : 'bg-white/95'
+            return (
+              <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                <div className="relative h-20 w-20 flex items-center justify-center">
+                  <div className={`absolute h-2.5 w-0.5 transition-all duration-75 ${lineCol}`} style={{ transform: `translateY(${-gap}px)` }} />
+                  <div className={`absolute h-2.5 w-0.5 transition-all duration-75 ${lineCol}`} style={{ transform: `translateY(${gap}px)` }} />
+                  <div className={`absolute h-0.5 w-2.5 transition-all duration-75 ${lineCol}`} style={{ transform: `translateX(${-gap}px)` }} />
+                  <div className={`absolute h-0.5 w-2.5 transition-all duration-75 ${lineCol}`} style={{ transform: `translateX(${gap}px)` }} />
+                  <div className={`h-1.5 w-1.5 rounded-full ${footHud.aiming ? 'bg-emerald-300' : 'bg-rose-400'}`} />
+                  {footHud.hitMarker && (
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center font-black ${
+                        footHud.headshotMarker
+                          ? 'text-2xl text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.98)]'
+                          : 'text-xl text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.9)]'
+                      }`}
+                    >
+                      {footHud.headshotMarker ? '✦' : '✕'}
+                    </div>
+                  )}
+                  {footHud.reloading && (
+                    <div className="absolute -bottom-3 w-14 overflow-hidden rounded-full bg-black/70 p-[1px]">
+                      <div
+                        className="h-1 rounded-full bg-amber-400 transition-all duration-75"
+                        style={{ width: `${Math.round(footHud.reloadProgress * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
+
+          {/* Weapon Selector Pills + Ammo Counter (1:1 synced with weaponSwitch node) */}
+          {isControlVisible(activeWeaponSwitch) && (
+            <div
+              data-hud-control="weaponSwitch"
+              className="pointer-events-auto z-30 flex flex-col gap-1"
+              style={{ ...weaponRes.style, width: weaponRes.width }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                {WEAPON_LIST.map((w, idx) => {
+                  const active = (footHud?.weaponId ?? 'unarmed') === w.id
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => triggerPlayerAction(`ACT_WEAPON:${w.id}`)}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-black transition ${
+                        active
+                          ? 'border-amber-300 bg-amber-400 text-black shadow'
+                          : 'border-white/20 bg-black/65 text-white/90'
+                      }`}
+                    >
+                      <span className="mr-0.5 opacity-60">{idx}</span>
+                      {w.id === 'unarmed' ? 'FIST' : w.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {footHud && footHud.weaponId !== 'unarmed' && (
+                <div className="flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-black/75 px-2.5 py-1 text-[11px] font-black text-white">
+                  <span className="text-amber-300">{footHud.weaponLabel}</span>
+                  <span>
+                    {footHud.reloading
+                      ? `RELOAD ${Math.round(footHud.reloadProgress * 100)}%`
+                      : `${footHud.mag} / ${footHud.reserve}`}
+                  </span>
+                  <span className="rounded bg-white/10 px-1 py-0.5 text-[9px] font-bold uppercase text-sky-200">
+                    {footHud.opticType.replace('_', ' ')}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Contextual Shop / Vehicle Entry Pill (above bottom-center so it never collides with moved controls) */}
+          {(footHud?.nearShop || footHud?.nearVehicle) && (
+            <div
+              className="pointer-events-auto fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {footHud?.nearShop && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    setActiveShop(footHud.nearShop)
+                  }}
+                  className="rounded-full border border-amber-200 bg-amber-400 px-3.5 py-2 text-xs font-black text-black shadow-lg active:scale-95"
+                >
+                  🏪 {footHud.nearShop.name.split(' ')[0]}
+                </button>
+              )}
+              {footHud?.nearVehicle && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    triggerPlayerAction('ACT_ENTER_VEH')
+                  }}
+                  className={`rounded-full border px-3.5 py-2 text-xs font-black shadow-lg active:scale-95 ${
+                    footHud.nearVehicle.locked
+                      ? 'border-rose-300 bg-rose-950/90 text-rose-200'
+                      : 'border-emerald-200 bg-emerald-400 text-black'
+                  }`}
+                >
+                  {footHud.nearVehicle.locked
+                    ? `🔒 ${footHud.nearVehicle.label}`
+                    : `🚗 DRIVE`}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Single authoritative Fire button below is freely repositionable anywhere (left or right) via HUD Editor */}
+
+          {/* === INDEPENDENTLY POSITIONED COMBAT & STANCE BUTTONS (1:1 synced with HUD Editor) === */}
+          {isArmed && isControlVisible(activeReload) && (
             <button
               type="button"
-              onClick={() => triggerPlayerAction('ACT_INTERACT')}
-              className="rounded-xl border border-white/25 bg-black/65 px-2.5 py-2 text-xs font-bold text-white"
+              data-hud-control="reload"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_RELOAD')
+              }}
+              style={{ ...reloadRes.style, width: reloadRes.width, height: reloadRes.height }}
+              className="pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 border-amber-300/80 bg-amber-950/85 text-xs font-black text-amber-200 shadow-lg active:scale-95"
+              aria-label="Reload"
             >
-              💬 Talk
+              ↻
+            </button>
+          )}
+
+          {isArmed && isControlVisible(activeAim) && (
+            <button
+              type="button"
+              data-hud-control="aim"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_AIM_TOGGLE')
+              }}
+              style={{ ...aimRes.style, width: aimRes.width, height: aimRes.height }}
+              className={`pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 text-[11px] font-black shadow-lg active:scale-95 ${
+                footHud?.aiming
+                  ? 'border-emerald-200 bg-emerald-500 text-black shadow-[0_0_16px_rgba(16,185,129,0.5)]'
+                  : 'border-cyan-300/80 bg-cyan-950/85 text-cyan-100'
+              }`}
+              aria-label="Aim"
+            >
+              AIM
+            </button>
+          )}
+
+          {isArmed && isControlVisible(activeFire) && (
+            <button
+              type="button"
+              data-hud-control="fire"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_FIRE_DOWN')
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_FIRE_UP')
+              }}
+              onPointerLeave={() => triggerPlayerAction('ACT_FIRE_UP')}
+              onPointerCancel={() => triggerPlayerAction('ACT_FIRE_UP')}
+              style={{ ...fireRes.style, width: fireRes.width, height: fireRes.height }}
+              className="pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 border-rose-200 bg-rose-600/92 text-xs font-black text-white shadow-[0_0_24px_rgba(244,63,94,0.6)] active:scale-95"
+              aria-label="Fire"
+            >
+              FIRE
+            </button>
+          )}
+
+          {isControlVisible(activeCrouch) && (
+            <button
+              type="button"
+              data-hud-control="crouch"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_CROUCH')
+              }}
+              style={{ ...crouchRes.style, width: crouchRes.width, height: crouchRes.height }}
+              className={`pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 text-[10px] font-black shadow-lg active:scale-95 ${
+                footHud?.crouching
+                  ? 'border-amber-200 bg-amber-400 text-black'
+                  : 'border-white/45 bg-slate-900/80 text-white'
+              }`}
+              aria-label="Crouch"
+            >
+              {footHud?.crouching ? 'LOW' : 'CRCH'}
+            </button>
+          )}
+
+          {isControlVisible(activeInteract) && (
+            <button
+              type="button"
+              data-hud-control="interact"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_INTERACT')
+              }}
+              style={{ ...interactRes.style, width: interactRes.width, height: interactRes.height }}
+              className="pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 border-sky-300/60 bg-slate-900/80 text-[11px] font-black text-white shadow-lg active:scale-95"
+              aria-label="Interact"
+            >
+              E
+            </button>
+          )}
+
+          {isControlVisible(activeJump) && (
+            <button
+              type="button"
+              data-hud-control="jump"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_JUMP')
+              }}
+              style={{ ...jumpRes.style, width: jumpRes.width, height: jumpRes.height }}
+              className="pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 border-sky-300/85 bg-sky-600/85 text-[11px] font-black text-white shadow-lg active:scale-95"
+              aria-label="Jump"
+            >
+              JUMP
+            </button>
+          )}
+
+          {isControlVisible(activeFight) && (
+            <button
+              type="button"
+              data-hud-control="fight"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_FIGHT')
+              }}
+              style={{ ...fightRes.style, width: fightRes.width, height: fightRes.height }}
+              className="pointer-events-auto z-40 flex touch-none select-none items-center justify-center rounded-full border-2 border-rose-400/70 bg-rose-950/85 text-base font-black text-rose-100 shadow-lg active:scale-95"
+              aria-label="Punch"
+            >
+              🥊
+            </button>
+          )}
+
+          {/* Compact Emote pills tucked bottom-right edge */}
+          <div className="pointer-events-auto fixed bottom-2 right-2 z-30 flex items-center gap-1 opacity-75">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_DANCE')
+              }}
+              className="rounded-lg border border-pink-400/45 bg-pink-950/70 px-1.5 py-0.5 text-[10px] font-bold text-pink-100"
+              aria-label="Dance"
+            >
+              🕺
             </button>
             <button
               type="button"
-              onClick={() => triggerPlayerAction('ACT_DANCE')}
-              className="rounded-xl border border-pink-400/50 bg-pink-950/75 px-2.5 py-2 text-xs font-bold text-pink-100"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                triggerPlayerAction('ACT_SIT')
+              }}
+              className="rounded-lg border border-white/25 bg-black/65 px-1.5 py-0.5 text-[10px] font-bold text-white"
+              aria-label="Sit"
             >
-              🕺 Dance
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPlayerAction('ACT_FIGHT')}
-              className="rounded-xl border border-rose-400/50 bg-rose-950/75 px-2.5 py-2 text-xs font-bold text-rose-100"
-            >
-              🥊 Fight
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPlayerAction('ACT_SIT')}
-              className="rounded-xl border border-white/25 bg-black/65 px-2.5 py-2 text-xs font-bold text-white"
-            >
-              🪑 Sit
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPlayerAction('ACT_JUMP')}
-              className="rounded-xl border border-cyan-400/50 bg-cyan-950/75 px-2.5 py-2 text-xs font-bold text-cyan-100"
-            >
-              ⬆ Jump
+              🪑
             </button>
           </div>
 
-          {/* BGMI-style Circular Virtual Joystick + Jump/Interact */}
+          {/* BGMI-style Circular Virtual Joystick + Independent Sprint Button (1:1 synced) */}
           <BgmiJoystick
             moveVecRef={moveVecRef}
             config={joystickCfg}
             onJump={() => triggerPlayerAction('ACT_JUMP')}
             onInteract={() => triggerPlayerAction('ACT_INTERACT')}
-            canInteract={Boolean(footHud?.nearShop || (footHud && footHud.nearVehicleDist < 6.5))}
+            canInteract={Boolean(footHud?.nearShop || (footHud?.nearVehicle && !footHud.nearVehicle.locked))}
+            opacity={activeJoystick.opacity}
+            hideRightActions={true}
+            placement={activeJoystick}
+            sprintPlacement={activeSprint}
+            vpSize={vpSize}
             interactLabel={
               footHud?.nearShop
                 ? `Enter ${footHud.nearShop.name.split(' ')[0]}`
-                : footHud && footHud.nearVehicleDist < 6.5
+                : footHud?.nearVehicle && !footHud.nearVehicle.locked
                   ? 'Drive'
                   : 'Talk'
             }
           />
+        </div>
+        )
+      })()}
+
+      {combatSettingsOpen && (
+        <CombatSettingsModal
+          settings={combatSettings}
+          onChange={setCombatSettings}
+          onClose={() => setCombatSettingsOpen(false)}
+          onOpenControlEditor={() => {
+            setCombatSettingsOpen(false)
+            setControlEditorOpen(true)
+          }}
+        />
+      )}
+
+      {/* 5-Star Wanted Indicator while Driving */}
+      {!onFoot && job && !menu && !pauseMenu && wantedLevel > 0 && (
+        <div
+          className={`pointer-events-none fixed right-3 top-14 z-25 rounded-xl border px-3 py-1 text-xs font-black shadow-lg ${
+            wantedSnap?.phase === 'escaping'
+              ? 'border-amber-300/70 bg-amber-950/90 text-amber-200 animate-pulse'
+              : 'border-rose-400/80 bg-gradient-to-r from-rose-950/95 via-black/85 to-blue-950/95 text-amber-300'
+          }`}
+        >
+          <span className="tracking-wider">
+            {'★'.repeat(wantedLevel)}{'☆'.repeat(Math.max(0, 5 - wantedLevel))}
+          </span>
+          {wantedSnap?.phase === 'escaping' && (
+            <span className="ml-1.5 text-[10px] font-bold text-cyan-200">
+              ESCAPING {Math.round(wantedSnap.escapeProgress * 100)}%
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Brief damage-taken crimson screen-edge flash */}
+      {hpFlash && !menu && !pauseMenu && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[26] transition-opacity duration-200"
+          style={{ boxShadow: 'inset 0 0 85px rgba(225, 29, 72, 0.58)' }}
+        />
+      )}
+
+      {/* Permanent Player Health Bar (1:1 synced with hud.healthBar) */}
+      {!menu && !pauseMenu && !phoneOpen && !controlEditorOpen && !activeShop && !showroomOpen && !careerOpen && !companyOpen && !fullMapOpen && isControlVisible(customLayout.hud.healthBar) && (() => {
+        const hbRes = resolveControlPlacement(customLayout.hud.healthBar, vpSize.w, vpSize.h)
+        return (
+        <div
+          data-hud-control="healthBar"
+          className="pointer-events-none z-[23]"
+          style={{ ...hbRes.style, width: hbRes.width }}
+        >
+          <div
+            className={`flex w-full items-center gap-2 rounded-xl border px-2.5 py-1.5 shadow-lg backdrop-blur-sm transition-colors ${
+              hpFlash
+                ? 'border-rose-400 bg-rose-950/90'
+                : currentPlayerHp <= 30
+                  ? 'animate-pulse border-rose-500/90 bg-rose-950/85'
+                  : 'border-white/20 bg-slate-950/75'
+            }`}
+            role="progressbar"
+            aria-label="Player health"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={currentPlayerHp}
+          >
+            <span
+              className={`text-[10px] font-black tracking-wide ${
+                currentPlayerHp <= 30 ? 'text-rose-300' : 'text-emerald-300'
+              }`}
+            >
+              HP
+            </span>
+            <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/15 p-[1px]">
+              <div
+                className={`h-full rounded-full transition-all duration-150 ${
+                  currentPlayerHp > 60
+                    ? 'bg-emerald-400'
+                    : currentPlayerHp > 30
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500'
+                }`}
+                style={{ width: `${currentPlayerHp}%` }}
+              />
+            </div>
+            <span className="w-7 text-right font-mono text-[11px] font-black text-white">
+              {currentPlayerHp}
+            </span>
+          </div>
+        </div>
+        )
+      })()}
+
+      {/* World-space Health Bars (shown ONLY over damaged NPCs / police officers) */}
+      <TargetHealthBars enabled={!menu && !pauseMenu && !phoneOpen && !controlEditorOpen && !activeShop} />
+
+      {/* Confirmed-Elimination-Only Kill Feed (1:1 synced with hud.killFeed) */}
+      {!menu && !pauseMenu && !phoneOpen && !controlEditorOpen && isControlVisible(customLayout.hud.killFeed) && (() => {
+        const kfRes = resolveControlPlacement(customLayout.hud.killFeed, vpSize.w, vpSize.h)
+        return (
+        <KillFeedHud
+          enabled={combatSettings.showKillFeed}
+          compact={onFoot}
+          style={{ ...kfRes.style, width: kfRes.width }}
+        />
+        )
+      })()}
+
+      {/* Permanent Money Badge (1:1 synced with hud.moneyBadge) */}
+      {!menu && !pauseMenu && !phoneOpen && !controlEditorOpen && !activeShop && !showroomOpen && !careerOpen && !companyOpen && !fullMapOpen && isControlVisible(customLayout.hud.moneyBadge) && (() => {
+        const mbRes = resolveControlPlacement(customLayout.hud.moneyBadge, vpSize.w, vpSize.h)
+        const totalInr = Math.round(bankWallet.cashBalance + bankWallet.bankBalance)
+        return (
+          <div
+            data-hud-control="moneyBadge"
+            className="pointer-events-none z-[23]"
+            style={{ ...mbRes.style, width: mbRes.width }}
+          >
+            <div className="flex w-full items-center justify-between gap-1.5 rounded-xl border border-amber-400/45 bg-slate-950/80 px-2.5 py-1 shadow-lg backdrop-blur-sm">
+              <span className="text-[10px] font-black text-amber-300">₹</span>
+              <span className="truncate font-mono text-[11px] font-black text-emerald-300 tabular-nums">
+                {totalInr.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* BUSTED Overlay (Police Arrest -> Police Station Respawn ONLY) */}
+      {bustedNotice && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/65 backdrop-blur-sm">
+          <div className="text-5xl font-black tracking-[0.22em] text-rose-500 drop-shadow-[0_4px_20px_rgba(244,63,94,0.65)]">
+            BUSTED
+          </div>
+          <div className="mt-2 rounded-xl border border-white/20 bg-black/75 px-4 py-1.5 text-sm font-bold text-amber-300">
+            Arrested · Police fine paid: ₹{bustedNotice.fine}
+          </div>
+          <div className="mt-1.5 text-xs font-semibold text-slate-300">
+            {bustedNotice.stationName
+              ? `Recovering safely at ${bustedNotice.stationName}…`
+              : 'Recovering safely with your vehicle…'}
+          </div>
+        </div>
+      )}
+
+      {/* HOSPITALIZED Overlay (Player Death -> Existing OSM Hospital Respawn ONLY) */}
+      {deathNotice && !bustedNotice && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/78 backdrop-blur-sm">
+          <div className="text-4xl sm:text-5xl font-black tracking-[0.18em] text-red-400 drop-shadow-[0_4px_20px_rgba(239,68,68,0.65)]">
+            HOSPITALIZED
+          </div>
+          <div className="mt-2 rounded-xl border border-red-400/35 bg-black/80 px-4 py-1.5 text-sm font-bold text-white">
+            Downed by {deathNotice.killer} · {deathNotice.weapon}
+          </div>
+          <div className="mt-1.5 text-xs font-semibold text-slate-200">
+            {deathNotice.bill > 0 ? `Medical bill: ₹${deathNotice.bill} · ` : ''}
+            Respawning safely outside {deathNotice.hospitalName}…
+          </div>
+        </div>
+      )}
+
+      {/* EVADED Banner */}
+      {evadedNotice && !bustedNotice && (
+        <div className="pointer-events-none fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-xl border border-emerald-400/70 bg-emerald-950/90 px-4 py-1.5 text-sm font-black tracking-wide text-emerald-200 shadow-xl">
+          POLICE EVADED
         </div>
       )}
 
@@ -3437,11 +4560,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Dedicated Vehicle TOW / Recovery Button in Driving HUD */}
-      {job && !onFoot && !menu && !pauseMenu && !showroomOpen && !careerOpen && !phoneOpen && !fullMapOpen && !activeShop && !pendingPayment && (
+      {/* Dedicated Vehicle TOW / Recovery Button (1:1 synced with vehicle.tow) */}
+      {job && !onFoot && !menu && !pauseMenu && !showroomOpen && !careerOpen && !phoneOpen && !fullMapOpen && !activeShop && !pendingPayment && !controlEditorOpen && isControlVisible(customLayout.vehicle.tow) && (() => {
+        const towRes = resolveControlPlacement(customLayout.vehicle.tow, vpSize.w, vpSize.h)
+        return (
         <div
-          className="pointer-events-auto fixed right-2 top-[98px] sm:right-2.5 z-25 flex flex-col items-end gap-1 sm:top-auto sm:bottom-[154px]"
-          style={{ marginTop: 'env(safe-area-inset-top)' }}
+          data-hud-control="tow"
+          className="pointer-events-auto z-25 flex flex-col items-end gap-1"
+          style={towRes.style}
         >
           <button
             type="button"
@@ -3475,7 +4601,8 @@ export default function App() {
             </span>
           </button>
         </div>
-      )}
+        )
+      })()}
 
       {/* Clean Live GPS Turn-by-Turn Banner & Interactive Real-OSM Minimap */}
       {job && hud && !pauseMenu && !menu && !showroomOpen && !careerOpen && !phoneOpen && !fullMapOpen && (
@@ -3666,6 +4793,16 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPauseMenu('')
+                    setControlEditorOpen(true)
+                  }}
+                  className="w-full rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow hover:bg-amber-300 active:scale-[0.99]"
+                >
+                  Edit Controls (Move &amp; Resize Every HUD Button)
+                </button>
                 <ControlCustomization
                   config={controlConfig}
                   onChange={setControlConfig}
@@ -3830,7 +4967,7 @@ export default function App() {
         />
       )}
 
-      {/* In-Game Smartphone Dispatch Suite (Rides · Food Delivery · Live Buses · Bank/UPI · Stats/GPS) */}
+      {/* In-Game Smartphone Main Game Menu & Dispatch Suite */}
       <SmartphoneModal
         open={phoneOpen}
         onClose={() => {
@@ -3839,6 +4976,7 @@ export default function App() {
         }}
         initialTab={phoneInitialTab}
         vehicleCategory={activeVehicle.category}
+        vehicleDef={activeVehicle}
         activeJob={activeDispatch}
         dispatchSave={dispatchSave}
         wallet={wallet}
@@ -3854,6 +4992,49 @@ export default function App() {
         }}
         onDepositCash={handleDepositCashToBank}
         onWithdrawBank={handleWithdrawBankToCash}
+        ownedVehicleIds={garage.owned}
+        selectedVehicleId={activeVehicle.id}
+        onSelectVehicle={handleSelectVehicle}
+        onSpawnVehicleNearYou={handleSpawnVehicleNearPlayer}
+        onStoreVehicle={handleStoreVehicle}
+        onOpenShowroom={() => setShowroomOpen(true)}
+        onNavigateTo={(pos, name) => {
+          setManualDest({ pos, name })
+          if (!job && !onFoot) start('Free', activeVehicle.id)
+        }}
+        onRespawnPoliceStation={handleRespawnPoliceStation}
+        playerHp={footHud?.hp ?? playerHp}
+        wantedLevel={wantedLevel}
+        activeWeaponId={footHud?.weaponId ?? 'unarmed'}
+        onSelectWeapon={(wid) => triggerPlayerAction(`ACT_WEAPON:${wid}`)}
+        combatSettings={combatSettings}
+        onCombatSettingsChange={setCombatSettings}
+        istClock={istClock}
+        timeSettings={timeSettings}
+        onTimeSettingsChange={setTimeSettings}
+        muted={muted}
+        onToggleMute={() => setMuted((m) => !m)}
+        onOpenControlEditor={() => setControlEditorOpen(true)}
+        onOpenGraphics={() => setMenu('graphics')}
+        onSaveGame={saveAll}
+        savedFlag={saved}
+        aiCabState={aiCabSnap}
+        onHireAiDriver={handleHireAiDriver}
+        onAssignAiVehicle={handleAssignAiVehicle}
+        onToggleAiDriverPause={handleToggleAiDriverPause}
+        onRemoveAiDriver={handleRemoveAiDriver}
+        onReplaceAiDriver={handleReplaceAiDriver}
+        onCollectAiEarnings={handleCollectAiEarnings}
+      />
+
+      {/* Universal Shared HUD Layout Editor (On-Foot, Combat, Vehicle, Global HUD & Layout Code) */}
+      <MobileControlEditor
+        open={controlEditorOpen}
+        layout={customLayout}
+        onSave={(next) => {
+          applyCustomControlsLayout(next)
+        }}
+        onClose={() => setControlEditorOpen(false)}
       />
 
       {/* Post Drop-Off Cash vs Simulated UPI Payment Modal */}

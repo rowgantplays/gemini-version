@@ -34,6 +34,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { ExternalHandlebarRig } from './vehicleModelManager'
 import type { SeatSlot } from './vehicleOccupants'
+import type { WeaponDef } from './weaponSystem'
 
 export interface DriverSteeringAnchor {
   x: number
@@ -208,6 +209,8 @@ interface FingerChain {
 export interface MainCharacterRig {
   root: Group
   modelRoot: Group
+  /** Dedicated rig-root-aligned weapon socket decoupled from arbitrary bone bind rotations. */
+  weaponMount: Group
   mixer: AnimationMixer | null
   idleAction: AnimationAction | null
   bones: Map<string, Bone>
@@ -359,6 +362,12 @@ export function instantiateMainCharacterRig(tpl: MainCharacterTemplate): MainCha
   modelRoot.updateMatrixWorld(true)
   root.add(modelRoot)
 
+  // Dedicated weapon mount directly in rig-root frame (+Z forward, +Y up, +X left, -X right)
+  const weaponMount = new Group()
+  weaponMount.name = 'weapon_aim_mount'
+  weaponMount.visible = false
+  root.add(weaponMount)
+
   const bones = new Map<string, Bone>()
   const restQuats = new Map<string, Quaternion>()
   const restPos = new Map<string, Vector3>()
@@ -440,6 +449,7 @@ export function instantiateMainCharacterRig(tpl: MainCharacterTemplate): MainCha
   return {
     root,
     modelRoot,
+    weaponMount,
     mixer,
     idleAction,
     bones,
@@ -829,6 +839,110 @@ export interface OnFootAnimParams {
   turnLean: number
   elapsed: number
   dt: number
+  weaponEquipped?: boolean
+  weaponDef?: WeaponDef
+  aiming?: boolean
+  recoilKick?: number
+  crouch?: boolean
+  landCompress?: number
+  /** Camera pitch offset (radians, + = looking down, - = looking up) for upper-body aim tracking. */
+  aimPitch?: number
+  /** Optional yaw offset between character facing and camera aim direction. */
+  aimYawOffset?: number
+  /** Optional exact world-space target point under the crosshair so the barrel points straight at it. */
+  aimTargetWorld?: [number, number, number]
+  /** Optional exact normalized world-space aim direction vector from the camera. */
+  aimWorldDir?: [number, number, number]
+  reloading?: boolean
+  reloadProgress?: number
+  switching?: boolean
+  switchProgress?: number
+}
+
+const _vMuzzleLocal = new Vector3()
+const _vMuzzleAim = new Vector3()
+const _qAimPitch = new Quaternion()
+const _vBarrelFwd = new Vector3()
+const _vWeaponRight = new Vector3()
+const _vWeaponUp = new Vector3()
+const _vWeaponOriginW = new Vector3()
+const _vAimTargetW = new Vector3()
+const _mWeaponBasis = new Matrix4()
+const _qWeaponWorld = new Quaternion()
+const _qRootInv = new Quaternion()
+const _vWorldUp = new Vector3(0, 1, 0)
+
+/**
+ * Computes the exact world-space muzzle socket position directly from the
+ * active `weaponMount` transform (matching the physical barrel tip 1:1).
+ */
+export function getWeaponMuzzleWorldPos(
+  rig: MainCharacterRig,
+  weaponDef: WeaponDef | undefined,
+  out: Vector3,
+  aimPitchRad = 0,
+): Vector3 {
+  if (!weaponDef || weaponDef.id === 'unarmed') {
+    rig.root.getWorldPosition(out)
+    out.y += 1.38
+    return out
+  }
+  if (rig.weaponMount.visible && rig.weaponMount.children.length > 0) {
+    rig.weaponMount.updateWorldMatrix(true, false)
+    const [mx, my, mz] = weaponDef.attachment.muzzleFromGrip
+    out.set(mx, my, mz).applyMatrix4(rig.weaponMount.matrixWorld)
+    return out
+  }
+  if (!rig.handR) {
+    rig.root.getWorldPosition(out)
+    out.y += 1.38
+    return out
+  }
+  rig.handR.updateWorldMatrix(true, false)
+  rig.handR.getWorldPosition(out)
+  rig.root.updateWorldMatrix(true, false)
+  rig.root.getWorldQuaternion(_qRootW)
+  const [mx, my, mz] = weaponDef.attachment.muzzleFromGrip
+  const scale = rig.root.scale.x || 0.94
+  _vMuzzleLocal.set(mx * scale, my * scale, mz * scale)
+  if (Math.abs(aimPitchRad) > 1e-4) {
+    _qAimPitch.setFromAxisAngle(_xAxis, Math.max(-0.55, Math.min(0.65, aimPitchRad)))
+    _vMuzzleLocal.applyQuaternion(_qAimPitch)
+  }
+  _vMuzzleAim.copy(_vMuzzleLocal).applyQuaternion(_qRootW)
+  out.add(_vMuzzleAim)
+  return out
+}
+
+/**
+ * Attaches a loaded weapon GLB or modular procedural weapon directly onto
+ * `rig.weaponMount` (rig-root aligned `+Z` forward, `+Y` up) so arbitrary
+ * skeleton hand-bone bind rotations never twist the gun barrel.
+ */
+export function attachWeaponObjectToRig(rig: MainCharacterRig, obj: Object3D | null): void {
+  // Clean up any legacy attachment on handR
+  if (rig.handR) {
+    for (let i = rig.handR.children.length - 1; i >= 0; i--) {
+      const ch = rig.handR.children[i]
+      if (ch.userData?.isWeaponAttachment) {
+        rig.handR.remove(ch)
+      }
+    }
+  }
+  // Clear previous weapon from weaponMount
+  for (let i = rig.weaponMount.children.length - 1; i >= 0; i--) {
+    const ch = rig.weaponMount.children[i]
+    if (ch.userData?.isWeaponAttachment) {
+      rig.weaponMount.remove(ch)
+    }
+  }
+  if (obj) {
+    obj.userData.isWeaponAttachment = true
+    rig.weaponMount.add(obj)
+    rig.weaponMount.visible = true
+  } else {
+    rig.weaponMount.visible = false
+  }
 }
 
 /**
@@ -842,7 +956,13 @@ export function updateMainCharacterOnFootPose(
 ): void {
   setMainCharacterHeadVisible(rig, true)
 
-  const isIdle = p.action === 'idle' && p.groundSpeed < 0.08
+  const isIdle =
+    p.action === 'idle' &&
+    p.groundSpeed < 0.08 &&
+    !p.weaponEquipped &&
+    !p.aiming &&
+    !p.crouch &&
+    (p.landCompress ?? 0) < 0.02
   if (rig.mixer && rig.idleAction) {
     const targetW = isIdle ? 1 : p.action === 'talk' ? 0.5 : 0
     const curW = rig.idleAction.getEffectiveWeight()
@@ -864,7 +984,9 @@ export function updateMainCharacterOnFootPose(
 
   let bobY = 0
   let spinePitch = 0
+  let spineYaw = 0
   let spineRoll = 0
+  let headPitch = 0
   let thighL = 0
   let thighR = 0
   let calfL = 0
@@ -878,15 +1000,18 @@ export function updateMainCharacterOnFootPose(
 
   const t = p.elapsed
   const sp = p.stridePhase
+  const isCrouch = Boolean(p.crouch) && p.action !== 'swim' && p.action !== 'sit'
+  const landComp = Math.max(0, Math.min(1, p.landCompress ?? 0))
 
   if (p.action === 'walk' || p.action === 'run') {
     const sn = Math.min(1, p.groundSpeed / 8.5)
-    const swing = Math.sin(sp) * (0.34 + sn * 0.52)
+    const strideScale = isCrouch ? 0.72 : 1.0
+    const swing = Math.sin(sp) * (0.34 + sn * 0.52) * strideScale
     thighL = -swing
     thighR = swing
     // Natural knee bend during forward swing phase (no stiff robot legs!)
-    calfL = Math.max(0.06, Math.sin(sp + 0.55) * (0.48 + sn * 0.45))
-    calfR = Math.max(0.06, Math.sin(sp + Math.PI + 0.55) * (0.48 + sn * 0.45))
+    calfL = Math.max(0.06, Math.sin(sp + 0.55) * (0.48 + sn * 0.45) * strideScale)
+    calfR = Math.max(0.06, Math.sin(sp + Math.PI + 0.55) * (0.48 + sn * 0.45) * strideScale)
     armL = swing * 0.78
     armR = -swing * 0.78
     elbowL = 0.25 + sn * 0.55
@@ -974,23 +1099,161 @@ export function updateMainCharacterOnFootPose(
     }
   }
 
-  // Apply clean ground height bob (feet stay planted during walk/run!)
+  // Crouch posture (lowers pelvis, bends knees & subtle forward combat lean)
+  if (isCrouch) {
+    bobY -= 0.31
+    thighL -= 0.72
+    thighR -= 0.58
+    calfL += 1.05
+    calfR += 0.96
+    spinePitch += 0.20
+  }
+
+  // Subtle landing knee absorption compression
+  if (landComp > 0.01 && p.action !== 'sit' && p.action !== 'swim') {
+    bobY -= landComp * 0.11
+    thighL -= landComp * 0.26
+    thighR -= landComp * 0.26
+    calfL += landComp * 0.48
+    calfR += landComp * 0.48
+    spinePitch += landComp * 0.12
+  }
+
+  const useWeaponIK = Boolean(p.weaponEquipped) && p.action !== 'swim'
+  const aimPitch = useWeaponIK ? Math.max(-0.55, Math.min(0.65, p.aimPitch ?? 0)) : 0
+  const aimYaw = useWeaponIK ? Math.max(-0.65, Math.min(0.65, p.aimYawOffset ?? 0)) : 0
+  const kick = p.recoilKick ?? 0
+
+  if (useWeaponIK) {
+    // Combat stance: upper torso & head align smoothly with camera aiming direction
+    spineYaw += (p.aiming ? 0.14 : 0.08) + aimYaw * 0.55
+    spinePitch += (p.aiming ? 0.04 : 0.02) + aimPitch * 0.45
+    headPitch = aimPitch * 0.38
+  }
+
+  // Apply clean ground height bob (feet stay planted during walk/run/crouch!)
   rig.root.position.y = bobY
 
-  applyWorldEulerDelta(rig, rig.spine01, spinePitch * 0.45, 0, 0, _qRootW)
-  applyWorldEulerDelta(rig, rig.spine02, spinePitch * 0.55, 0, spineRoll, _qRootW)
-
-  // Drop arms down from T-pose rest frame naturally to sides + compose swing
-  applyWorldEulerDelta(rig, rig.upperArmL, armL, 0, -1.32 + armSpreadL, _qRootW)
-  applyWorldEulerDelta(rig, rig.upperArmR, armR, 0, 1.32 + armSpreadR, _qRootW)
-  applyWorldEulerDelta(rig, rig.lowerArmL, -elbowL, 0, 0, _qRootW)
-  applyWorldEulerDelta(rig, rig.lowerArmR, -elbowR, 0, 0, _qRootW)
+  applyWorldEulerDelta(rig, rig.spine01, spinePitch * 0.45, spineYaw * 0.45, 0, _qRootW)
+  applyWorldEulerDelta(rig, rig.spine02, spinePitch * 0.55, spineYaw * 0.55, spineRoll, _qRootW)
+  if (rig.head && Math.abs(headPitch) > 1e-4) {
+    applyWorldEulerDelta(rig, rig.head, headPitch, -spineYaw * 0.35, 0, _qRootW)
+  }
 
   applyWorldEulerDelta(rig, rig.thighL, thighL, 0, 0, _qRootW)
   applyWorldEulerDelta(rig, rig.thighR, thighR, 0, 0, _qRootW)
   applyWorldEulerDelta(rig, rig.calfL, calfL, 0, 0, _qRootW)
   applyWorldEulerDelta(rig, rig.calfR, calfR, 0, 0, _qRootW)
 
-  applyFingerCurl(rig.fingersL, p.action === 'fight' ? 0.95 : p.action === 'run' ? 0.65 : 0.22)
-  applyFingerCurl(rig.fingersR, p.action === 'fight' ? 0.95 : p.action === 'run' ? 0.65 : 0.22)
+  if (useWeaponIK) {
+    const att = p.weaponDef?.attachment
+    const rLocal = p.aiming
+      ? (att?.adsGripLocal ?? [-0.15, 1.38, 0.24])
+      : (att?.hipGripLocal ?? [-0.20, 1.21, 0.28])
+    const foregripLocal = att?.foregripLocal ?? [0, 0, 0.28]
+    const recoilBack = kick * (att?.recoilKickDist ?? 0)
+
+    // Subtle natural breathing & locomotion sway
+    const breatheY = Math.sin(t * 2.1) * 0.006
+    const walkSwayX = p.groundSpeed > 0.25 ? Math.sin(sp) * 0.014 : 0
+    const walkSwayY = p.groundSpeed > 0.25 ? Math.abs(Math.sin(sp)) * -0.010 : 0
+    const crouchDropY = isCrouch ? -0.30 : 0
+    const switchDropY = p.switching ? -Math.sin(Math.min(1, p.switchProgress ?? 0) * Math.PI) * 0.22 : 0
+
+    // Reload motion: left hand drops to mag-well & taps back up cleanly
+    const rp = p.reloading ? Math.max(0, Math.min(1, p.reloadProgress ?? 0)) : 0
+    const reloadWave = p.reloading ? Math.sin(rp * Math.PI) : 0
+
+    const scale = rig.root.scale.x || 0.94
+
+    // 1. Place weaponMount (pistol grip origin) in rig-root local space
+    rig.weaponMount.visible = rig.weaponMount.children.length > 0
+    rig.weaponMount.position.set(
+      rLocal[0] + walkSwayX * 0.4,
+      rLocal[1] + crouchDropY + breatheY + walkSwayY + switchDropY,
+      rLocal[2] - recoilBack,
+    )
+    rig.root.updateWorldMatrix(true, false)
+    _vWeaponOriginW.copy(rig.weaponMount.position).multiplyScalar(scale).applyQuaternion(_qRootW)
+    rig.root.getWorldPosition(_vWorldPos)
+    _vWeaponOriginW.add(_vWorldPos)
+
+    // 2. Compute EXACT forward barrel direction toward the crosshair center / aim target
+    if (p.aimTargetWorld) {
+      _vAimTargetW.set(p.aimTargetWorld[0], p.aimTargetWorld[1], p.aimTargetWorld[2])
+      _vBarrelFwd.subVectors(_vAimTargetW, _vWeaponOriginW)
+      if (_vBarrelFwd.lengthSq() > 0.25) {
+        _vBarrelFwd.normalize()
+      } else if (p.aimWorldDir) {
+        _vBarrelFwd.set(p.aimWorldDir[0], p.aimWorldDir[1], p.aimWorldDir[2]).normalize()
+      } else {
+        _vBarrelFwd.copy(_zAxis).applyQuaternion(_qRootW).normalize()
+      }
+    } else if (p.aimWorldDir) {
+      _vBarrelFwd.set(p.aimWorldDir[0], p.aimWorldDir[1], p.aimWorldDir[2]).normalize()
+    } else {
+      _vBarrelFwd.set(0, -Math.sin(aimPitch), Math.cos(aimPitch)).applyQuaternion(_qRootW).normalize()
+    }
+
+    // Apply gentle downward tilt during reload or weapon switch
+    if (reloadWave > 0.01) {
+      _vBarrelFwd.y -= reloadWave * 0.14
+      _vBarrelFwd.normalize()
+    }
+
+    // Build exact right-handed orthonormal basis (+X left, +Y strictly up, +Z barrel forward)
+    _vWeaponRight.crossVectors(_vWorldUp, _vBarrelFwd)
+    if (_vWeaponRight.lengthSq() < 1e-6) {
+      _vWeaponRight.set(1, 0, 0).applyQuaternion(_qRootW)
+    } else {
+      _vWeaponRight.normalize()
+    }
+    _vWeaponUp.crossVectors(_vBarrelFwd, _vWeaponRight).normalize()
+    _mWeaponBasis.makeBasis(_vWeaponRight, _vWeaponUp, _vBarrelFwd)
+    _qWeaponWorld.setFromRotationMatrix(_mWeaponBasis)
+
+    // Convert world barrel orientation into rig-root local quaternion
+    _qRootInv.copy(_qRootW).invert()
+    rig.weaponMount.quaternion.multiplyQuaternions(_qRootInv, _qWeaponWorld).normalize()
+    rig.weaponMount.updateWorldMatrix(true, false)
+
+    // 3. Drive BOTH hands' 2-bone IK directly from the weapon's own exact grip sockets!
+    _vTargetR.set(0, -0.025, 0.005).applyMatrix4(rig.weaponMount.matrixWorld)
+    if (p.reloading && reloadWave > 0.05) {
+      _vTargetL
+        .set(
+          reloadWave * 0.04,
+          -0.085 - reloadWave * 0.06,
+          0.13,
+        )
+        .applyMatrix4(rig.weaponMount.matrixWorld)
+    } else {
+      _vTargetL
+        .set(foregripLocal[0], foregripLocal[1], foregripLocal[2])
+        .applyMatrix4(rig.weaponMount.matrixWorld)
+    }
+
+    // Natural elbows down & outward
+    _vPoleR.set(-0.68, -0.62, -0.32).normalize().applyQuaternion(_qRootW)
+    _vPoleL.set(0.55, -0.78, -0.22).normalize().applyQuaternion(_qRootW)
+
+    const l1W = rig.upperArmLen * scale
+    const l2W = rig.forearmLen * scale
+    solveRigArmIKWorld(rig, rig.upperArmR, rig.lowerArmR, 'upperarm_r', 'lowerarm_r', _vTargetR, _vPoleR, l1W, l2W)
+    solveRigArmIKWorld(rig, rig.upperArmL, rig.lowerArmL, 'upperarm_l', 'lowerarm_l', _vTargetL, _vPoleL, l1W, l2W)
+
+    applyFingerCurl(rig.fingersR, 0.94)
+    applyFingerCurl(rig.fingersL, p.reloading ? 0.55 : 0.90)
+  } else {
+    rig.weaponMount.visible = false
+    // Drop arms down from T-pose rest frame naturally to sides + compose swing
+    applyWorldEulerDelta(rig, rig.upperArmL, armL, 0, -1.32 + armSpreadL, _qRootW)
+    applyWorldEulerDelta(rig, rig.upperArmR, armR, 0, 1.32 + armSpreadR, _qRootW)
+    applyWorldEulerDelta(rig, rig.lowerArmL, -elbowL, 0, 0, _qRootW)
+    applyWorldEulerDelta(rig, rig.lowerArmR, -elbowR, 0, 0, _qRootW)
+
+    const grip = p.action === 'fight' ? 0.95 : p.action === 'run' ? 0.65 : 0.22
+    applyFingerCurl(rig.fingersL, grip)
+    applyFingerCurl(rig.fingersR, grip)
+  }
 }
